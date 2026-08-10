@@ -17,6 +17,7 @@
 #                            # script under test, not expressions to expand here
 # shellcheck disable=SC2154  # DW and EL are set by the sourced helpers
 # shellcheck disable=SC2312  # a helper's exit status is not what's under test
+# shellcheck disable=SC2013  # variable names never contain spaces
 
 set -uo pipefail
 
@@ -307,6 +308,36 @@ has   "dirty marker is separated too"           "${out}" "banner *"
 
 out=$(render 99 '' "${DETACHED_DIR}" | plain)
 has   "detached HEAD is labelled"               "${out}" "detached:"
+
+# --- documentation consistency ---
+# The README and the example conf both restate facts about the script. Left to
+# manual syncing they drift silently, so they are checked rather than promised.
+_docdir=$(cd "$(dirname "${SCRIPT}")" && pwd)
+_readme="${_docdir}/README.md"
+_example="${_docdir}/statusline.conf.example"
+
+if [[ -f "${_readme}" ]] && [[ -f "${_example}" ]]; then
+  _code_segs=$(grep -oE '^seg_[a-z0-9]+\(\)' "${SCRIPT}" | sed 's/^seg_//;s/()//' | grep -v '^enabled$' | sort | tr '\n' ' ')
+  _doc_segs=$(grep -oE '^\| `[a-z0-9]+`' "${_readme}" | tr -d '|` ' | sort | tr '\n' ' ')
+  eq "README documents exactly the segments that exist" "${_code_segs}" "${_doc_segs}"
+
+  _missing=""
+  for _v in $(grep -oE '^[A-Z_0-9]+=' "${_example}" | tr -d '='); do
+    grep -q "\${${_v}" "${SCRIPT}" || _missing+="${_v} "
+  done
+  if [[ -z "${_missing}" ]]; then ok "every documented setting is read by the script"
+  else bad "every documented setting is read by the script" "the script ignores: ${_missing}"; fi
+
+  # STATUSLINE_CONF is env-only by nature: it says where the conf file lives, so
+  # it cannot be set inside one.
+  _undoc=""
+  for _v in $(grep -oE '^[A-Z_0-9]+="\$\{[A-Z_0-9]+[:-]' "${SCRIPT}" | cut -d= -f1 | sort -u); do
+    [[ "${_v}" = "STATUSLINE_CONF" ]] && continue
+    grep -q "^${_v}=" "${_example}" || _undoc+="${_v} "
+  done
+  if [[ -z "${_undoc}" ]]; then ok "every setting is documented in the example conf"
+  else bad "every setting is documented in the example conf" "undocumented: ${_undoc}"; fi
+fi
 
 # --- width detection ---
 # Everything else passes WIDTH_OVERRIDE, so without these the COLUMNS lookup the

@@ -1,7 +1,7 @@
 # claude-statusline
 
-A status line for [Claude Code](https://claude.com/claude-code). Two rows under
-your prompt: where you are, what you're running, and what it's costing.
+A status line for [Claude Code](https://claude.com/claude-code). Under your
+prompt: where you are, what you're running, and what it's costing.
 
 ```
 📁 ~/code/platform  🌿 feature/session-expiry * ↑2  🤖 Opus 5 (high)  📟 v2.1.226  🔑 016ec79e
@@ -25,7 +25,8 @@ a diff.
 
 ## Install
 
-Needs `jq` and `curl`. Works on macOS (BSD) and Linux (GNU).
+Needs `jq` and `curl`; the `mempalace` segment also needs `sqlite3`. Works on
+macOS (BSD) and Linux (GNU).
 
 ```sh
 git clone https://github.com/swinston1000/claude-statusline.git ~/dev/claude-statusline
@@ -59,9 +60,9 @@ and goes blank if that's unavailable.
 
 The `branch` segment costs three git calls — `symbolic-ref`, `status` and
 `rev-list` — which dominate the cost of a render in a large repo, on every
-redraw. They are cached for `GIT_CACHE_TTL` seconds (default 2, keyed per
-directory). The trade is that a checkout can take that long to appear; set
-`GIT_CACHE_TTL=0` to always ask git.
+redraw. They are cached for `GIT_CACHE_TTL` seconds, keyed per directory. The trade is
+that a checkout can take that long to appear; set `GIT_CACHE_TTL=0` to always
+ask git.
 
 ## Configuration
 
@@ -109,7 +110,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 106 cases
+./statusline-test.sh      # the suite prints its own tally
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
@@ -143,7 +144,7 @@ scrubbed environment via `env -i`. Each row is measured independently in Python 
 a second implementation of the width rule, so a bug in `_dwidth` can't mark its
 own homework. Never touches the network, never reads your real conf.
 
-`shellcheck --enable=all` is clean on all three files and should stay that way.
+`shellcheck --enable=all` is clean across the repo and should stay that way.
 
 The suite is the guard against reintroducing the bugs this has already had: break
 the width detection, the bash 3.2 width measurement or the bash 5.2 tilde
