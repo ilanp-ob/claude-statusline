@@ -1,0 +1,86 @@
+# Claude Code statusline configuration.
+#
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # everything here is consumed by statusline-shared.sh
+#
+# Copy to ~/.claude/statusline.conf and edit. Every line below is optional and
+# shows the built-in default — an absent conf file behaves exactly like this one.
+# Precedence: env var > this file > built-in default, so `SHOW_USAGE=0 claude`
+# still works for a one-off.
+#
+# This is sourced shell, so anything valid in bash is valid here.
+
+# --- Rows -------------------------------------------------------------------
+# Which segments appear, in order. A row that ends up empty prints nothing, so
+# ROW2_SEGMENTS="" removes the second row entirely.
+#
+# Built-in names:
+#   dir  branch  model  usage5h  usage7d  ctx  tokens  oncall  mempalace
+#   session  version
+#
+# An unknown name is skipped silently — a typo degrades the line, never breaks it.
+
+ROW1_SEGMENTS="dir branch model version session oncall"
+ROW2_SEGMENTS="usage5h usage7d ctx tokens mempalace"
+ROW3_SEGMENTS=""
+
+# On a narrow window, giving row 1 to dir and branch alone leaves them far more
+# room — worth it if you live in git worktrees with long paths:
+#   ROW1_SEGMENTS="dir branch"
+#   ROW2_SEGMENTS="oncall model usage5h usage7d ctx tokens mempalace session version"
+#
+# Or just the two things you actually read:
+#   ROW1_SEGMENTS="model ctx"
+#   ROW2_SEGMENTS=""
+
+# --- Fitting ----------------------------------------------------------------
+# Segments allowed to shrink when a row is too wide for the terminal. They
+# water-fill, so a short branch is never truncated to make room for a long path.
+FLEX_SEGMENTS="dir branch"
+
+# When shrinking isn't enough, whole segments are dropped in this order.
+# Anything not listed here is never dropped.
+DROP_ORDER="version session mempalace tokens"
+
+# How each flexible segment loses characters.
+#   head — leading …, keep the tail   (right for paths: ~/code/worktrees/ is noise)
+#   tail — keep the head, trailing …  (right for branches: the ticket key is the head)
+#   none — never truncate
+DIR_ELIDE="head"
+BRANCH_ELIDE="tail"
+
+# A flexible segment never shrinks below this many columns.
+MIN_FIELD=12
+
+# Terminal width. Blank uses COLUMNS, then `tput cols`, then 80.
+WIDTH_OVERRIDE=
+
+# --- Toggles ----------------------------------------------------------------
+SHOW_USAGE=1          # ⏳ 📅 rate-limit % — the only segment that hits the network
+SHOW_SESSION_ID=1     # 🔑 session id
+SHOW_SESSION_TOKENS=1 # 🎟️ session token throughput
+
+# --- Your own segments ------------------------------------------------------
+# Define seg_<name>, print the rendered string, print nothing to hide. Then put
+# <name> in a row above. Custom segments are not special-cased: they can go in
+# any row, in DROP_ORDER, and in FLEX_SEGMENTS.
+#
+# In scope for you: the palette (DIR_CLR GIT_CLR MODEL_CLR VER_CLR MP_CLR
+# CTX_CLR RST), and the helpers _dwidth (sets DW), _elide_head, _elide_tail
+# (set EL), fmt_tokens, pct_color, file_mtime, iso_to_epoch.
+#
+# Two rules, because this runs on every render:
+#   1. Cache anything expensive. The built-ins keep 2-minute and 60-second file
+#      caches in ~/.cache for exactly this reason.
+#   2. Bound anything that touches the network. A hanging call stalls the line.
+#
+# The sample below violates rule 1 on purpose — it shells out to `gh` every
+# render. Cache it to a file before you actually use it.
+#
+# seg_pr() {
+#   local n
+#   n=$(gh pr view --json number -q .number 2>/dev/null) || return 0
+#   [[ -n "${n}" ]] && printf '%s🔀 #%s%s' "${GIT_CLR}" "${n}" "${RST}"
+# }
+# ROW2_SEGMENTS="model usage5h usage7d ctx pr session version"
+# DROP_ORDER="version session pr"
