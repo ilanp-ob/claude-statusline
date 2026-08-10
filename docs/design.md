@@ -145,8 +145,10 @@ Known limitations, both acceptable here: CJK text measures as 1 column under
 bash 3.2, and ZWJ sequences (👨‍💻) over-count everywhere.
 
 Two related fixes fall out of this section. Colours become real escapes
-(`$'\e[…m'`) and rows print with `%s` instead of `%b` — the old `%b` path would
-have interpreted backslashes appearing in a branch name or directory. And the
+(`$'\e[…m'`) and rows print with `%s` instead of `%b` — the old `%b` path
+interpreted backslash escapes in the values themselves. Only a directory can
+reach it — git forbids backslashes in ref names — so it takes a path containing
+a literal `\` to see it, and then the path renders wrong. And the
 `(( ))` arithmetic never sees a bare `0x…` that bash 3.2 can't parse.
 
 ## Width detection
