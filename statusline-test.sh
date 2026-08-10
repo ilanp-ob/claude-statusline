@@ -21,6 +21,14 @@
 set -uo pipefail
 
 SCRIPT="${SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/statusline-shared.sh}"
+
+# Renders run under the same interpreter as this harness, so
+# `/opt/homebrew/bin/bash statusline-test.sh` really does test bash 5 rather
+# than shelling out to whatever `bash` PATH happens to resolve to. macOS ships
+# 3.2.57 and everything else ships 5.x; the script supports both, so both are
+# worth running before believing it.
+BASH_BIN="${BASH_BIN:-${BASH:-bash}}"
+
 VERBOSE=0
 [[ "${1:-}" = "-v" ]] && VERBOSE=1
 
@@ -104,7 +112,7 @@ run() { # width [VAR=val ...]  — payload on stdin
   local width=$1; shift
   env -i HOME="${FAKE_HOME}" PATH="${PATH}" TERM=xterm-256color LANG="${LANG:-en_US.UTF-8}" \
     STATUSLINE_CONF="${TMP}/conf" WIDTH_OVERRIDE="${width}" SHOW_USAGE=0 \
-    "$@" bash "${SCRIPT}" 2>&1
+    "$@" "${BASH_BIN}" "${SCRIPT}" 2>&1
 }
 render() { # width conf cwd [VAR=val ...]
   local width=$1 conf=$2 cwd=$3; shift 3

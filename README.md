@@ -103,9 +103,20 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 79 cases
+./statusline-test.sh      # 81 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
+
+Run it under both bash generations — the script supports both, and only one of
+them is on any given machine:
+
+```sh
+/bin/bash              ./statusline-test.sh   # macOS system bash, 3.2
+/opt/homebrew/bin/bash ./statusline-test.sh   # anything modern, 5.x
+```
+
+Renders use the same interpreter as the harness, so this really does exercise
+the other code path rather than shelling out to whatever `bash` resolves to.
 
 Three layers:
 
@@ -133,8 +144,14 @@ own homework. Never touches the network, never reads your real conf.
 
 - `COLUMNS` is exported into the statusline subprocess, and `tput cols` reads
   it. `/dev/tty` is not available and is not needed.
-- **This runs under bash 3.2** — macOS still ships 3.2.57 as `/bin/bash`. There,
-  `printf '%d' "'📁"` returns `-16`, the first UTF-8 byte as a signed char, not
-  the codepoint `128193` you get from bash 4.4+. Measure naively and every icon
-  counts as one column instead of two, which is roughly nine columns of error
-  per row, silently. `_dwidth` handles both.
+- **Mind the bash version when measuring.** macOS still ships 3.2.57 as
+  `/bin/bash`, and there `printf '%d' "'📁"` returns `-16` — the first UTF-8
+  byte as a signed char — not the codepoint `128193` you get from bash 4.4+.
+  Measure naively and every icon counts as one column instead of two, roughly
+  nine columns of error per row, silently. `_dwidth` branches on the sign and
+  both paths are covered by the suite:
+
+  ```
+  bash 3.2.57   printf=-16       byte-lead branch    📁=2  ⏳=2  …=1
+  bash 5.3.15   printf=128193    codepoint branch    📁=2  ⏳=2  …=1
+  ```
