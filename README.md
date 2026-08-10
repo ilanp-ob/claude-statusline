@@ -28,7 +28,7 @@ a diff.
 Needs `jq` and `curl`. Works on macOS (BSD) and Linux (GNU).
 
 ```sh
-git clone <this repo> ~/dev/claude-statusline
+git clone https://github.com/swinston1000/claude-statusline.git ~/dev/claude-statusline
 ln -sf ~/dev/claude-statusline/statusline-shared.sh ~/.claude/statusline-shared.sh
 ```
 
@@ -57,12 +57,11 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 Rate-limit usage reads your own local OAuth token via an undocumented endpoint,
 and goes blank if that's unavailable.
 
-The `branch` segment needs three git calls — `symbolic-ref`, `status` and
-`rev-list` — and in a repo of any size they dominate the cost of a render: about
-200ms of 280ms in a 12,000-file monorepo, paid every time the line redraws. They
-are cached for `GIT_CACHE_TTL` seconds (default 2, per directory), which brings
-that render to about 130ms. The trade is that a checkout can take up to that long
-to appear. Set `GIT_CACHE_TTL=0` to always ask git.
+The `branch` segment costs three git calls — `symbolic-ref`, `status` and
+`rev-list` — which dominate the cost of a render in a large repo, on every
+redraw. They are cached for `GIT_CACHE_TTL` seconds (default 2, keyed per
+directory). The trade is that a checkout can take that long to appear; set
+`GIT_CACHE_TTL=0` to always ask git.
 
 ## Configuration
 
@@ -118,27 +117,26 @@ Run it under both bash generations — the script supports both, and only one of
 them is on any given machine:
 
 ```sh
-/bin/bash              ./statusline-test.sh   # macOS system bash, 3.2
-/opt/homebrew/bin/bash ./statusline-test.sh   # anything modern, 5.x
+/bin/bash ./statusline-test.sh                # macOS system bash, 3.2
+bash      ./statusline-test.sh                # whatever modern bash you have
 ```
 
-Renders use the same interpreter as the harness, so this really does exercise
-the other code path rather than shelling out to whatever `bash` resolves to.
+Renders use the same interpreter as the harness, so this genuinely exercises the
+other code path rather than shelling out to whatever `bash` resolves to.
 
 Three layers:
 
 - **unit** — the pure helpers (`_dwidth`, the elision functions, `_waterfill`),
   called directly. Sourcing the script with `STATUSLINE_LIB=1` returns before any
   I/O, so the measuring and packing logic is reachable on its own.
-- **behaviour** — what a rendered row has to *say*: the ticket key survives path
-  elision, `*` and `↑2 ↓1` survive branch elision, separated from the name by a space, `version` drops before
-  `session`, a short branch beside a long path is left alone, an environment
-  variable beats the conf file, a detached HEAD is labelled, the transcript scan
-  sums correctly, the usage segments render from a seeded cache and colour by
-  tier, and a malformed payload never takes the line down.
-- **fit** — every row stays inside the terminal, across five widths and eight
-  configs including hostile ones (unknown segment names, a custom segment that
-  exits non-zero, empty rows).
+- **behaviour** — what a rendered row has to *say*, rather than merely how wide
+  it is: the ticket key survives path elision, the git state survives branch
+  elision, `version` drops before `session`, a short branch beside a long path is
+  left alone, an environment variable beats the conf file, and a malformed
+  payload never takes the line down.
+- **fit** — every row stays inside the terminal, across a range of widths and
+  configs including hostile ones: unknown segment names, a custom segment that
+  exits non-zero, empty rows, elision switched off.
 
 Renders run against throwaway git repos so `dir` and `branch` are real, in a
 scrubbed environment via `env -i`. Each row is measured independently in Python —
@@ -154,17 +152,10 @@ own homework. Never touches the network, never reads your real conf.
 - **Mind the bash version when measuring.** macOS still ships 3.2.57 as
   `/bin/bash`, and there `printf '%d' "'📁"` returns `-16` — the first UTF-8
   byte as a signed char — not the codepoint `128193` you get from bash 4.4+.
-  Measure naively and every icon counts as one column instead of two, roughly
-  nine columns of error per row, silently. `_dwidth` branches on the sign and
-  both paths are covered by the suite:
-
-  ```
-  bash 3.2.57   printf=-16       byte-lead branch    📁=2  ⏳=2  …=1
-  bash 5.3.15   printf=128193    codepoint branch    📁=2  ⏳=2  …=1
-  ```
+  Measure naively and every icon counts as one column instead of two — silently,
+  and enough to undo the fitting entirely. `_dwidth` branches on the sign, and
+  the suite covers both paths.
 
 - **bash 5.2+ tilde-expands the replacement string** in `${var/pat/repl}`, so a
   literal `~` there becomes `$HOME` and the substitution quietly does nothing.
-  Shortening `$HOME` to `~` has to go through a variable to stay literal. This
-  is the kind of divergence that only surfaces if you run the suite under both
-  bash generations, which is why it's worth doing.
+  Shortening `$HOME` to `~` has to go through a variable to stay literal.
