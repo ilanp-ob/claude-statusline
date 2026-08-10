@@ -4,7 +4,7 @@ A status line for [Claude Code](https://claude.com/claude-code). Two rows under
 your prompt: where you are, what you're running, and what it's costing.
 
 ```
-📁 ~/code/platform  🌿 feature/session-expiry*↑2  🤖 Opus 5 (high)  📟 v2.1.226  🔑 016ec79e
+📁 ~/code/platform  🌿 feature/session-expiry * ↑2  🤖 Opus 5 (high)  📟 v2.1.226  🔑 016ec79e
 ⏳ 5h: 29% (2h44m)  📅 7d: 15% (3d15h)  🧠 Ctx: 13% (129k)  🎟️ 479.0k
 ```
 
@@ -43,7 +43,7 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 | segment     | shows                                                              |
 | ----------- | ------------------------------------------------------------------ |
 | `dir`       | working directory, `$HOME` shortened to `~`                        |
-| `branch`    | git branch; `*` dirty (incl. untracked), `↑N`/`↓N` vs upstream     |
+| `branch`    | git branch, then `*` dirty (incl. untracked) and `↑N`/`↓N` vs upstream |
 | `model`     | active model, with reasoning effort when set                       |
 | `usage5h`   | rolling 5-hour rate-limit use, with countdown to reset             |
 | `usage7d`   | rolling 7-day rate-limit use, with countdown to reset              |
@@ -113,7 +113,7 @@ Three layers:
   called directly. Sourcing the script with `STATUSLINE_LIB=1` returns before any
   I/O, so the measuring and packing logic is reachable on its own.
 - **behaviour** — what a rendered row has to *say*: the ticket key survives path
-  elision, `*` and `↑2 ↓1` survive branch elision, `version` drops before
+  elision, `*` and `↑2 ↓1` survive branch elision, separated from the name by a space, `version` drops before
   `session`, a short branch beside a long path is left alone, an environment
   variable beats the conf file, a detached HEAD is labelled, the transcript scan
   sums correctly, the usage segments render from a seeded cache and colour by

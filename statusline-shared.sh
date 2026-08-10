@@ -5,7 +5,8 @@
 #   Row 2: ⏳ 5h: X% (2h30m)  📅 7d: X% (3d4h)  🧠 Ctx: X% (Nk)  🎟️ session tokens  [🏛️ MemPalace]
 #
 #   📁 dir             working directory, home shortened to ~
-#   🌿 branch+state    git branch; * = dirty (incl. untracked), ↑N/↓N = ahead/behind upstream
+#   🌿 branch+state    git branch, then its state: * = dirty (incl. untracked),
+#                      ↑N/↓N = commits ahead of / behind its upstream as of your last fetch
 #   🤖 model (effort)  active model, with reasoning-effort level when set
 #   ⏳ 5h / 📅 7d      rolling 5-hour and 7-day rate-limit usage %, with countdown to reset
 #   🧠 Ctx             context-window fill %, plus (Nk) tokens used so far
@@ -292,8 +293,8 @@ if seg_enabled branch; then
     [[ -n "$(git -C "${dir}" --no-optional-locks status --porcelain 2>/dev/null)" ]] && git_state+="*"
     if ab=$(git -C "${dir}" --no-optional-locks rev-list --count --left-right '@{upstream}...HEAD' 2>/dev/null); then
       read -r behind ahead <<< "${ab}"
-      [[ "${ahead:-0}" -gt 0 ]] && git_state+=" ↑${ahead}"
-      [[ "${behind:-0}" -gt 0 ]] && git_state+=" ↓${behind}"
+      [[ "${ahead:-0}" -gt 0 ]] && git_state+="${git_state:+ }↑${ahead}"
+      [[ "${behind:-0}" -gt 0 ]] && git_state+="${git_state:+ }↓${behind}"
     fi
   fi
 fi
@@ -535,16 +536,18 @@ seg_dir() {
 
 seg_branch() {
   [[ -n "${branch}" ]] || return 0
-  local cap=${1:-0} txt=${branch}
+  # The state hangs off the branch with one separating space, and is measured
+  # with it, so the space can never be what the elision reclaims.
+  local cap=${1:-0} txt=${branch} st="${git_state:+ ${git_state}}"
   if (( cap > 0 )); then
-    _dwidth "${git_state}"
+    _dwidth "${st}"
     case "${BRANCH_ELIDE}" in
       head) _elide_head "${txt}" $(( cap - 3 - DW )); txt=${EL} ;;
       tail) _elide_tail "${txt}" $(( cap - 3 - DW )); txt=${EL} ;;
       *) ;;
     esac
   fi
-  printf '%s🌿 %s%s%s' "${GIT_CLR}" "${txt}" "${git_state}" "${RST}"
+  printf '%s🌿 %s%s%s' "${GIT_CLR}" "${txt}" "${st}" "${RST}"
 }
 
 seg_model() { printf '%s🤖 %s%s%s' "${MODEL_CLR}" "${model}" "${effort:+ (${effort})}" "${RST}"; }

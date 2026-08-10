@@ -186,7 +186,7 @@ hasnt() { # label output needle
 
 out=$(render 99 '' "${LONG_DIR}" | plain)
 has   "ticket key survives path elision"        "$(row 1 <<< "${out}")" "PROJ-4821"
-has   "dirty marker survives branch elision"    "$(row 1 <<< "${out}")" "…*"
+has   "dirty marker survives branch elision"    "$(row 1 <<< "${out}")" "… *"
 has   "path is marked as elided"                "$(row 1 <<< "${out}")" "…/"
 
 out=$(render 99 '' "${LONG_DIR_SHORT_BR}" | plain)
@@ -216,8 +216,12 @@ hasnt "mempalace hides without its database"    "${out}" "🏛"
 out=$(render 200 '' "${TRACKED_DIR}" | plain)
 has   "ahead count renders"                     "${out}" "↑2"
 has   "behind count renders"                    "${out}" "↓1"
+has   "state is separated from the branch"      "${out}" "main ↑2 ↓1"
 out=$(render 62 '' "${TRACKED_DIR}" | plain)
 has   "ahead/behind survive branch elision"     "${out}" "↑2 ↓1"
+
+out=$(render 200 '' "${LONG_DIR}" | plain)
+has   "dirty marker is separated too"           "${out}" "banner *"
 
 out=$(render 99 '' "${DETACHED_DIR}" | plain)
 has   "detached HEAD is labelled"               "${out}" "detached:"

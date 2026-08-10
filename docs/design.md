@@ -107,7 +107,8 @@ crop.
   `…4821-rework-session-…`, which throws away the ticket key — the one part of a
   worktree name worth reading. This case starts at about 99 columns with a real
   worktree path, so it is the common case, not an edge one.
-- **branch → tail-elided:** `team-platform/feat…`. The head carries the
+- **branch → tail-elided,** with its state hanging off the end after a single
+  separating space: `team-platform/feat…`. The head carries the
   ticket key.
 - `git_state` (`*`, `↑2`, `↓1`) is re-appended **after** the ellipsis, so
   dirty/ahead state can never be the thing that gets cut.
