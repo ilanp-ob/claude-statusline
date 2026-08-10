@@ -61,6 +61,11 @@ GIT_CACHE_TTL=2
 # Terminal width. Blank uses COLUMNS, then `tput cols`, then 80.
 WIDTH_OVERRIDE=
 
+# --- Where the optional segments look for their data ------------------------
+# Both self-hide when the file isn't there, so these only matter if you use them.
+ONCALL_STATE_FILE="/tmp/oncall-shift-state.json"
+MEMPALACE_DB="${HOME}/.mempalace/palace/chroma.sqlite3"
+
 # --- Toggles ----------------------------------------------------------------
 SHOW_USAGE=1          # ⏳ 📅 rate-limit % — the only segment that hits the network
 SHOW_SESSION_ID=1     # 🔑 session id

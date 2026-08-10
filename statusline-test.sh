@@ -96,6 +96,32 @@ cat > "${TRANSCRIPT}" <<'JSONL'
 {"type":"assistant","message":{"usage":{"input_tokens":100000,"output_tokens":0,"cache_creation_input_tokens":0}}}
 JSONL
 
+# On-call state: a shift started two hours ago, scanned a minute ago. sessionPid
+# is omitted so the segment doesn't restrict itself to one Claude instance.
+ONCALL_FIXTURE="${TMP}/oncall.json"
+cat > "${ONCALL_FIXTURE}" <<JSON
+{"shiftStart":"$(date -u -r $(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d @$(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S)",
+ "interval":"30m","channels":{"alerts":{"lastScan":$(( $(date +%s) - 60 ))}}}
+JSON
+# The same shift, but last scanned well past its interval — should warn.
+ONCALL_STALE="${TMP}/oncall-stale.json"
+sed "s/$(( $(date +%s) - 60 ))/$(( $(date +%s) - 7000 ))/" "${ONCALL_FIXTURE}" > "${ONCALL_STALE}"
+
+# A memory palace: 36,379 drawers across 4 wings and 11 rooms.
+MEMPALACE_FIXTURE="${TMP}/palace/chroma.sqlite3"
+mkdir -p "${TMP}/palace"
+sqlite3 "${MEMPALACE_FIXTURE}" "
+  CREATE TABLE embeddings (id INTEGER PRIMARY KEY);
+  CREATE TABLE embedding_metadata (id INTEGER, key TEXT, string_value TEXT);
+  WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < 36379)
+    INSERT INTO embeddings SELECT x FROM n;
+  INSERT INTO embedding_metadata (id,key,string_value)
+    SELECT x,'wing','wing-'||(x%4) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
+  INSERT INTO embedding_metadata (id,key,string_value)
+    SELECT x,'room','room-'||(x%11) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
+  INSERT INTO embedding_metadata (id,key,string_value) VALUES (1,'filed_at','$(date -u +%Y-%m-%dT%H:%M:%S)');
+" 2>/dev/null
+
 # A fresh rate-limit cache, so the usage segments render without a network call.
 cat > "${FAKE_HOME}/.cache/cc-usage.json" <<'JSON'
 {"five_hour":{"utilization":29,"resets_at":"2030-01-01T00:00:00.000Z"},
@@ -228,6 +254,24 @@ out=$(render 99 '' "${LONG_DIR}" | plain)
 hasnt "tokens segment hides at zero"            "${out}" "🎟"
 hasnt "on-call hides without its state file"    "${out}" "🔴"
 hasnt "mempalace hides without its database"    "${out}" "🏛"
+
+# --- the two personal segments, pointed at fixtures ---
+out=$(render 200 '' "${LONG_DIR}" ONCALL_STATE_FILE="${ONCALL_FIXTURE}" | plain)
+has   "on-call renders from its state file"     "${out}" "🔴 on-call"
+has   "on-call shows the shift duration"        "${out}" "2h0m"
+has   "on-call shows the last scan age"         "${out}" "scan 1m ago"
+has   "on-call shows the interval"              "${out}" "30m"
+has   "a scan within its interval is healthy"   "${out}" "✓"
+
+out=$(render 200 '' "${LONG_DIR}" ONCALL_STATE_FILE="${ONCALL_STALE}" | plain)
+has   "an overdue scan warns"                   "${out}" "⚠"
+hasnt "an overdue scan is not marked healthy"   "${out}" "✓"
+
+out=$(render 200 '' "${LONG_DIR}" MEMPALACE_DB="${MEMPALACE_FIXTURE}" | plain)
+has   "mempalace renders from its database"     "${out}" "🏛"
+has   "mempalace abbreviates the drawer count"  "${out}" "36.4K"
+has   "mempalace counts wings and rooms"        "${out}" "4W/11R"
+has   "mempalace shows how recently it changed" "${out}" "now"
 
 # --- git state ---
 out=$(render 200 '' "${TRACKED_DIR}" | plain)

@@ -51,8 +51,8 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 | `tokens`    | tokens processed this session (in + out + cache-creation)          |
 | `session`   | first 8 characters of the session id                               |
 | `version`   | Claude Code version                                                |
-| `oncall`    | on-call shift status — hides unless `/tmp/oncall-shift-state.json` |
-| `mempalace` | memory-palace stats — hides unless the palace DB exists            |
+| `oncall`    | on-call shift status — hides unless `ONCALL_STATE_FILE` exists      |
+| `mempalace` | memory-palace stats — hides unless `MEMPALACE_DB` exists            |
 
 Rate-limit usage reads your own local OAuth token via an undocumented endpoint,
 and goes blank if that's unavailable.
@@ -110,7 +110,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 89 cases
+./statusline-test.sh      # 100 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 

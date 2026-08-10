@@ -84,6 +84,11 @@ DIR_ELIDE="${DIR_ELIDE:-head}"       # head | tail | none
 BRANCH_ELIDE="${BRANCH_ELIDE:-tail}" # head | tail | none
 MIN_FIELD="${MIN_FIELD:-12}"         # floor a flex segment shrinks to
 GIT_CACHE_TTL="${GIT_CACHE_TTL:-2}"  # seconds to reuse the git lookup; 0 disables
+
+# Where the two personal segments look for their data. Overridable so they can
+# be pointed at a fixture and tested; the defaults are what they always were.
+ONCALL_STATE_FILE="${ONCALL_STATE_FILE:-/tmp/oncall-shift-state.json}"
+MEMPALACE_DB="${MEMPALACE_DB:-${HOME}/.mempalace/palace/chroma.sqlite3}"
 WIDTH_OVERRIDE="${WIDTH_OVERRIDE-}"
 
 SHOW_USAGE="${SHOW_USAGE:-1}"                   # ⏳ 📅 rate-limit % (network)
@@ -430,7 +435,7 @@ CTX_CLR=$(pct_color "${used_pct}" $'\e[38;5;158m' $'\e[38;5;215m' $'\e[38;5;203m
 
 # --- 🔴 On-call status (personal; hides if state file absent) ---
 oncall_txt=""
-ONCALL_STATE="/tmp/oncall-shift-state.json"
+ONCALL_STATE="${ONCALL_STATE_FILE}"
 if seg_enabled oncall && [[ -f "${ONCALL_STATE}" ]]; then
   # Only show in the CC instance that started the shift
   oc_pid=$(jq -r '.sessionPid // ""' "${ONCALL_STATE}" 2>/dev/null)
@@ -486,7 +491,7 @@ fi
 
 # --- 🏛️ MemPalace stats (personal; hides if DB absent; cached 60s) ---
 mempalace_txt=""
-MP_DB="${HOME}/.mempalace/palace/chroma.sqlite3"
+MP_DB="${MEMPALACE_DB}"
 MP_CACHE="${HOME}/.cache/cc-mempalace.json"
 MP_TTL=60
 if seg_enabled mempalace && [[ -f "${MP_DB}" ]]; then
@@ -502,7 +507,7 @@ if seg_enabled mempalace && [[ -f "${MP_DB}" ]]; then
     mp_wings=$(sqlite3 "${MP_DB}" "SELECT COUNT(DISTINCT string_value) FROM embedding_metadata WHERE key='wing';" 2>/dev/null)
     mp_rooms=$(sqlite3 "${MP_DB}" "SELECT COUNT(DISTINCT string_value) FROM embedding_metadata WHERE key='room';" 2>/dev/null)
     mp_last=$(sqlite3 "${MP_DB}" "SELECT string_value FROM embedding_metadata WHERE key='filed_at' ORDER BY string_value DESC LIMIT 1;" 2>/dev/null)
-    mp_size=$(du -sh "${HOME}/.mempalace/palace" 2>/dev/null | cut -f1 | tr -d '[:space:]')
+    mp_size=$(du -sh "${MP_DB%/*}" 2>/dev/null | cut -f1 | tr -d '[:space:]')
     if [[ -n "${mp_drawers}" ]]; then
       mkdir -p "${HOME}/.cache"
       printf '{"drawers":%s,"wings":%s,"rooms":%s,"last":"%s","size":"%s"}\n' \
