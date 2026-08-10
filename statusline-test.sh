@@ -96,31 +96,38 @@ cat > "${TRANSCRIPT}" <<'JSONL'
 {"type":"assistant","message":{"usage":{"input_tokens":100000,"output_tokens":0,"cache_creation_input_tokens":0}}}
 JSONL
 
-# On-call state: a shift started two hours ago, scanned a minute ago. sessionPid
-# is omitted so the segment doesn't restrict itself to one Claude instance.
+# On-call and MemPalace both render times relative to now ("scan 1m ago",
+# "now"), so their fixtures are built immediately before the assertions that
+# read them. Created once at start-up they roll over mid-run and the tests
+# flake, which took a slow run to notice.
 ONCALL_FIXTURE="${TMP}/oncall.json"
-cat > "${ONCALL_FIXTURE}" <<JSON
-{"shiftStart":"$(date -u -r $(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d @$(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S)",
- "interval":"30m","channels":{"alerts":{"lastScan":$(( $(date +%s) - 60 ))}}}
-JSON
-# The same shift, but last scanned well past its interval — should warn.
 ONCALL_STALE="${TMP}/oncall-stale.json"
-sed "s/$(( $(date +%s) - 60 ))/$(( $(date +%s) - 7000 ))/" "${ONCALL_FIXTURE}" > "${ONCALL_STALE}"
-
-# A memory palace: 36,379 drawers across 4 wings and 11 rooms.
 MEMPALACE_FIXTURE="${TMP}/palace/chroma.sqlite3"
-mkdir -p "${TMP}/palace"
-sqlite3 "${MEMPALACE_FIXTURE}" "
-  CREATE TABLE embeddings (id INTEGER PRIMARY KEY);
-  CREATE TABLE embedding_metadata (id INTEGER, key TEXT, string_value TEXT);
-  WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < 36379)
-    INSERT INTO embeddings SELECT x FROM n;
-  INSERT INTO embedding_metadata (id,key,string_value)
-    SELECT x,'wing','wing-'||(x%4) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
-  INSERT INTO embedding_metadata (id,key,string_value)
-    SELECT x,'room','room-'||(x%11) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
-  INSERT INTO embedding_metadata (id,key,string_value) VALUES (1,'filed_at','$(date -u +%Y-%m-%dT%H:%M:%S)');
-" 2>/dev/null
+
+make_personal_fixtures() {
+  # On-call state: a shift started two hours ago, scanned a minute ago. sessionPid
+  # is omitted so the segment doesn't restrict itself to one Claude instance.
+  cat > "${ONCALL_FIXTURE}" <<JSON
+  {"shiftStart":"$(date -u -r $(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -d @$(( $(date +%s) - 7200 )) +%Y-%m-%dT%H:%M:%S)",
+   "interval":"30m","channels":{"alerts":{"lastScan":$(( $(date +%s) - 60 ))}}}
+JSON
+  # The same shift, but last scanned well past its interval — should warn.
+  sed "s/$(( $(date +%s) - 60 ))/$(( $(date +%s) - 7000 ))/" "${ONCALL_FIXTURE}" > "${ONCALL_STALE}"
+
+  # A memory palace: 36,379 drawers across 4 wings and 11 rooms.
+  mkdir -p "${TMP}/palace"
+  sqlite3 "${MEMPALACE_FIXTURE}" "
+    CREATE TABLE embeddings (id INTEGER PRIMARY KEY);
+    CREATE TABLE embedding_metadata (id INTEGER, key TEXT, string_value TEXT);
+    WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < 36379)
+      INSERT INTO embeddings SELECT x FROM n;
+    INSERT INTO embedding_metadata (id,key,string_value)
+      SELECT x,'wing','wing-'||(x%4) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
+    INSERT INTO embedding_metadata (id,key,string_value)
+      SELECT x,'room','room-'||(x%11) FROM (WITH RECURSIVE m(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM m WHERE x<40) SELECT x FROM m);
+    INSERT INTO embedding_metadata (id,key,string_value) VALUES (1,'filed_at','$(date -u +%Y-%m-%dT%H:%M:%S)');
+  " 2>/dev/null
+}
 
 # A fresh rate-limit cache, so the usage segments render without a network call.
 cat > "${FAKE_HOME}/.cache/cc-usage.json" <<'JSON'
@@ -269,6 +276,7 @@ hasnt "on-call hides without its state file"    "${out}" "🔴"
 hasnt "mempalace hides without its database"    "${out}" "🏛"
 
 # --- the two personal segments, pointed at fixtures ---
+make_personal_fixtures
 out=$(render 200 '' "${LONG_DIR}" ONCALL_STATE_FILE="${ONCALL_FIXTURE}" | plain)
 has   "on-call renders from its state file"     "${out}" "🔴 on-call"
 has   "on-call shows the shift duration"        "${out}" "2h0m"
@@ -299,6 +307,31 @@ has   "dirty marker is separated too"           "${out}" "banner *"
 
 out=$(render 99 '' "${DETACHED_DIR}" | plain)
 has   "detached HEAD is labelled"               "${out}" "detached:"
+
+# --- width detection ---
+# Everything else passes WIDTH_OVERRIDE, so without these the COLUMNS lookup the
+# whole design rests on could be deleted and the suite would stay green.
+width_via_env() { # COLUMNS value (empty to omit it) -> width of row 1
+  local cols=$1 out
+  printf '\n' > "${TMP}/conf"
+  out=$(payload "${LONG_DIR}" | env -i \
+        HOME="${FAKE_HOME}" PATH="${PATH}" TERM=xterm-256color LANG="${LANG:-en_US.UTF-8}" \
+        STATUSLINE_CONF="${TMP}/conf" SHOW_USAGE=0 GIT_CACHE_TTL=0 \
+        ${cols:+COLUMNS="${cols}"} "${BASH_BIN}" "${SCRIPT}" 2>&1)
+  printf '%s' "$(row 1 <<< "${out}")" | measure
+}
+
+_w=$(width_via_env 70)
+if (( _w > 0 && _w <= 70 )); then ok "COLUMNS sets the width (${_w} <= 70)"
+else bad "COLUMNS sets the width" "row measured ${_w} against COLUMNS=70"; fi
+
+_wide=$(width_via_env 200)
+if (( _wide > 80 )); then ok "a wider COLUMNS is actually used (${_wide})"
+else bad "a wider COLUMNS is actually used" "COLUMNS=200 gave only ${_wide} — reading a default, not COLUMNS"; fi
+
+_none=$(width_via_env "")
+if (( _none > 0 && _none <= 80 )); then ok "falls back to 80 with no COLUMNS (${_none})"
+else bad "falls back to 80 with no COLUMNS" "row measured ${_none}"; fi
 
 # --- git result cache ---
 gitcache() { printf '%s/.cache/cc-git/%s' "${FAKE_HOME}" "${1//[^a-zA-Z0-9]/-}"; }

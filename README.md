@@ -109,7 +109,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 103 cases
+./statusline-test.sh      # 106 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
@@ -145,17 +145,8 @@ own homework. Never touches the network, never reads your real conf.
 
 `shellcheck --enable=all` is clean on all three files and should stay that way.
 
-## Notes for anyone changing the fitting logic
+The suite is the guard against reintroducing the bugs this has already had: break
+the width detection, the bash 3.2 width measurement or the bash 5.2 tilde
+handling and it fails, though the last two are each caught by only one of the two
+bash runs. `docs/design.md` explains why those traps exist.
 
-- `COLUMNS` is exported into the statusline subprocess, and `tput cols` reads
-  it. `/dev/tty` is not available and is not needed.
-- **Mind the bash version when measuring.** macOS still ships 3.2.57 as
-  `/bin/bash`, and there `printf '%d' "'📁"` returns `-16` — the first UTF-8
-  byte as a signed char — not the codepoint `128193` you get from bash 4.4+.
-  Measure naively and every icon counts as one column instead of two — silently,
-  and enough to undo the fitting entirely. `_dwidth` branches on the sign, and
-  the suite covers both paths.
-
-- **bash 5.2+ tilde-expands the replacement string** in `${var/pat/repl}`, so a
-  literal `~` there becomes `$HOME` and the substitution quietly does nothing.
-  Shortening `$HOME` to `~` has to go through a variable to stay literal.
