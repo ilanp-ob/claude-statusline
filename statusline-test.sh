@@ -3,6 +3,7 @@
 #
 #   ./statusline-test.sh          # run everything
 #   ./statusline-test.sh -v       # also print each render under a column ruler
+#   ./statusline-test.sh elide    # only cases whose name contains "elide"
 #
 # Three layers:
 #   unit       the pure helpers, sourced directly via STATUSLINE_LIB=1
@@ -31,7 +32,19 @@ SCRIPT="${SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/statusline-share
 BASH_BIN="${BASH_BIN:-${BASH:-bash}}"
 
 VERBOSE=0
-[[ "${1:-}" = "-v" ]] && VERBOSE=1
+FILTER=""
+for _arg in "$@"; do
+  case "${_arg}" in
+    -v) VERBOSE=1 ;;
+    -*) printf 'unknown option: %s\n' "${_arg}" >&2; exit 2 ;;
+    *)  FILTER="${_arg}" ;;
+  esac
+done
+
+# Is this case selected? With no filter, everything is. Cases that aren't
+# selected are neither run nor counted, so a filtered tally says nothing about
+# the cases it skipped.
+_selected() { [[ -z "${FILTER}" ]] || [[ "${1}" == *"${FILTER}"* ]]; }
 
 TMP=$(mktemp -d)
 trap 'rm -rf "${TMP}"' EXIT
@@ -41,8 +54,8 @@ mkdir -p "${FAKE_HOME}/.cache"
 
 PASS=0
 FAIL=0
-ok()  { printf '  \033[32mok\033[0m   %s\n' "${1}"; PASS=$(( PASS + 1 )); }
-bad() { printf '  \033[31mFAIL\033[0m %s\n       %s\n' "${1}" "${2}"; FAIL=$(( FAIL + 1 )); }
+ok()  { _selected "${1}" || return 0; printf '  \033[32mok\033[0m   %s\n' "${1}"; PASS=$(( PASS + 1 )); }
+bad() { _selected "${1}" || return 0; printf '  \033[31mFAIL\033[0m %s\n       %s\n' "${1}" "${2}"; FAIL=$(( FAIL + 1 )); }
 
 # --- Fixtures ---------------------------------------------------------------
 git_q() { git -C "${1}" -c user.email=t@t -c user.name=t "${@:2}"; }
@@ -430,6 +443,7 @@ echo "== fit: every row inside the terminal =="
 
 fits() { # label width conf cwd [expect-overflow]
   local label=$1 width=$2 conf=$3 cwd=$4 expect_over=${5:-0} out line w bad_row=0
+  _selected "${label} (w=${width})" || return 0   # skip the render, not just the report
   out=$(render "${width}" "${conf}" "${cwd}")
 
   if [[ -z "${out}" ]] && [[ "${conf}" != *'ROW1_SEGMENTS=""'* ]]; then
@@ -475,5 +489,5 @@ fits "no elision allowed"        60 'DIR_ELIDE=none
 BRANCH_ELIDE=none'                "${LONG_DIR}" 1
 
 echo
-printf '%s passed, %s failed\n\n' "${PASS}" "${FAIL}"
+printf '%s passed, %s failed%s\n\n' "${PASS}" "${FAIL}" "${FILTER:+ (filtered on \"${FILTER}\")}"
 (( FAIL == 0 ))

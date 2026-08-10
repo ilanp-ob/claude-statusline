@@ -110,8 +110,9 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # the suite prints its own tally
-./statusline-test.sh -v   # also print each render under a column ruler
+./statusline-test.sh          # the suite prints its own tally
+./statusline-test.sh -v       # also print each render under a column ruler
+./statusline-test.sh elide    # only cases whose name contains "elide"
 ```
 
 Run it under both bash generations — the script supports both, and only one of
