@@ -83,6 +83,7 @@ DROP_ORDER="${DROP_ORDER-version session mempalace tokens}"
 DIR_ELIDE="${DIR_ELIDE:-head}"       # head | tail | none
 BRANCH_ELIDE="${BRANCH_ELIDE:-tail}" # head | tail | none
 MIN_FIELD="${MIN_FIELD:-12}"         # floor a flex segment shrinks to
+GIT_CACHE_TTL="${GIT_CACHE_TTL:-2}"  # seconds to reuse the git lookup; 0 disables
 WIDTH_OVERRIDE="${WIDTH_OVERRIDE-}"
 
 SHOW_USAGE="${SHOW_USAGE:-1}"                   # ⏳ 📅 rate-limit % (network)
@@ -286,19 +287,44 @@ now_sec=$(date +%s)
 branch=""
 git_state=""
 if seg_enabled branch; then
-  if gb=$(git -C "${dir}" --no-optional-locks symbolic-ref --short HEAD 2>/dev/null); then
-    branch="${gb}"
-  elif gb=$(git -C "${dir}" --no-optional-locks rev-parse --short HEAD 2>/dev/null); then
-    branch="detached:${gb}"
+  # symbolic-ref, status and rev-list together cost ~200ms of a ~280ms render in
+  # a 12k-file repo, and the line redraws constantly. Cache the three results
+  # briefly, keyed per directory so parallel worktrees never share an answer.
+  # The trade is that a checkout takes up to GIT_CACHE_TTL seconds to show;
+  # set it to 0 to ask git every time.
+  _git_cache=""
+  (( GIT_CACHE_TTL > 0 )) && _git_cache="${HOME}/.cache/cc-git/${dir//[^a-zA-Z0-9]/-}"
+
+  # The timestamp is the first line rather than the file's mtime, so reading it
+  # costs one open and no stat(1) — a fork here would eat much of the saving.
+  _git_cached=0
+  if [[ -n "${_git_cache}" ]] && [[ -f "${_git_cache}" ]]; then
+    { IFS= read -r _git_at; IFS= read -r _git_b; IFS= read -r _git_s; } < "${_git_cache}"
+    if [[ "${_git_at}" =~ ^[0-9]+$ ]] && (( now_sec - _git_at < GIT_CACHE_TTL )); then
+      branch="${_git_b}"; git_state="${_git_s}"; _git_cached=1
+    fi
   fi
 
-  # Working-tree state: "*" if dirty (incl. untracked), "↑N"/"↓N" vs upstream.
-  if [[ -n "${branch}" ]]; then
-    [[ -n "$(git -C "${dir}" --no-optional-locks status --porcelain 2>/dev/null)" ]] && git_state+="*"
-    if ab=$(git -C "${dir}" --no-optional-locks rev-list --count --left-right '@{upstream}...HEAD' 2>/dev/null); then
-      read -r behind ahead <<< "${ab}"
-      [[ "${ahead:-0}" -gt 0 ]] && git_state+="${git_state:+ }↑${ahead}"
-      [[ "${behind:-0}" -gt 0 ]] && git_state+="${git_state:+ }↓${behind}"
+  if (( _git_cached == 0 )); then
+    if gb=$(git -C "${dir}" --no-optional-locks symbolic-ref --short HEAD 2>/dev/null); then
+      branch="${gb}"
+    elif gb=$(git -C "${dir}" --no-optional-locks rev-parse --short HEAD 2>/dev/null); then
+      branch="detached:${gb}"
+    fi
+
+    # Working-tree state: "*" if dirty (incl. untracked), "↑N"/"↓N" vs upstream.
+    if [[ -n "${branch}" ]]; then
+      [[ -n "$(git -C "${dir}" --no-optional-locks status --porcelain 2>/dev/null)" ]] && git_state+="*"
+      if ab=$(git -C "${dir}" --no-optional-locks rev-list --count --left-right '@{upstream}...HEAD' 2>/dev/null); then
+        read -r behind ahead <<< "${ab}"
+        [[ "${ahead:-0}" -gt 0 ]] && git_state+="${git_state:+ }↑${ahead}"
+        [[ "${behind:-0}" -gt 0 ]] && git_state+="${git_state:+ }↓${behind}"
+      fi
+    fi
+
+    if [[ -n "${_git_cache}" ]]; then
+      mkdir -p "${_git_cache%/*}" 2>/dev/null
+      printf '%s\n%s\n%s\n' "${now_sec}" "${branch}" "${git_state}" > "${_git_cache}" 2>/dev/null
     fi
   fi
 fi

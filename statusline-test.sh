@@ -243,6 +243,28 @@ has   "dirty marker is separated too"           "${out}" "banner *"
 out=$(render 99 '' "${DETACHED_DIR}" | plain)
 has   "detached HEAD is labelled"               "${out}" "detached:"
 
+# --- git result cache ---
+gitcache() { printf '%s/.cache/cc-git/%s' "${FAKE_HOME}" "${1//[^a-zA-Z0-9]/-}"; }
+mkdir -p "${FAKE_HOME}/.cache/cc-git"
+
+printf '%s\n%s\n%s\n' "$(date +%s)" "cached-branch" "*" > "$(gitcache "${SHORT_DIR}")"
+out=$(render 200 '' "${SHORT_DIR}" | plain)
+has   "a fresh git cache is used"               "${out}" "🌿 cached-branch *"
+
+printf '%s\n%s\n%s\n' "1000000000" "stale-branch" "" > "$(gitcache "${SHORT_DIR}")"
+out=$(render 200 '' "${SHORT_DIR}" | plain)
+hasnt "a stale git cache is ignored"            "${out}" "stale-branch"
+has   "a stale cache falls back to git"         "${out}" "🌿 main"
+
+printf '%s\n%s\n%s\n' "not-a-number" "junk-branch" "" > "$(gitcache "${SHORT_DIR}")"
+out=$(render 200 '' "${SHORT_DIR}" | plain)
+has   "a corrupt cache falls back to git"       "${out}" "🌿 main"
+
+rm -rf "${FAKE_HOME:?}/.cache/cc-git"
+out=$(render 200 '' "${SHORT_DIR}" GIT_CACHE_TTL=0 | plain)
+has   "GIT_CACHE_TTL=0 still reads git"         "${out}" "🌿 main"
+eq    "GIT_CACHE_TTL=0 writes no cache" 0 "$(find "${FAKE_HOME}/.cache/cc-git" -type f 2>/dev/null | wc -l | tr -d ' ')"
+
 # --- token throughput ---
 out=$(render 200 '' "${LONG_DIR}" | plain)
 hasnt "no tokens segment without a transcript"  "${out}" "🎟"

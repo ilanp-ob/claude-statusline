@@ -52,6 +52,12 @@ BRANCH_ELIDE="tail"
 # A flexible segment never shrinks below this many columns.
 MIN_FIELD=12
 
+# Seconds to reuse the git lookup (branch, dirty flag, ahead/behind) before
+# asking git again. Those three calls dominate the cost of a render in a large
+# repo. The trade is that a checkout can take this long to show. 0 disables the
+# cache and asks git every time.
+GIT_CACHE_TTL=2
+
 # Terminal width. Blank uses COLUMNS, then `tput cols`, then 80.
 WIDTH_OVERRIDE=
 

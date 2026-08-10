@@ -57,6 +57,13 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 Rate-limit usage reads your own local OAuth token via an undocumented endpoint,
 and goes blank if that's unavailable.
 
+The `branch` segment needs three git calls — `symbolic-ref`, `status` and
+`rev-list` — and in a repo of any size they dominate the cost of a render: about
+200ms of 280ms in a 12,000-file monorepo, paid every time the line redraws. They
+are cached for `GIT_CACHE_TTL` seconds (default 2, per directory), which brings
+that render to about 130ms. The trade is that a checkout can take up to that long
+to appear. Set `GIT_CACHE_TTL=0` to always ask git.
+
 ## Configuration
 
 Copy `statusline.conf.example` to `~/.claude/statusline.conf` and edit. Every
@@ -103,7 +110,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 83 cases
+./statusline-test.sh      # 89 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
