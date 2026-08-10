@@ -296,7 +296,7 @@ last is asserted to *overflow* — nothing on row 1 is droppable and the config
 asked for no truncation, so overflowing is correct and the harness says so rather
 than quietly passing.
 
-81 cases, all passing, under both bash 3.2.57 and bash 5.3.15. The harness
+83 cases, all passing, under both bash 3.2.57 and bash 5.3.15. The harness
 renders with the same interpreter that runs it, so the two generations really
 do take their different paths through `_dwidth` — verified: 3.2 reports `-16`
 and takes the byte-lead branch, 5.3 reports `128193` and takes the codepoint

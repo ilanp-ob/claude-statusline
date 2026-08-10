@@ -82,6 +82,9 @@ git_q "${TRACKED_DIR}" commit -q --allow-empty -m mine1
 git_q "${TRACKED_DIR}" commit -q --allow-empty -m mine2
 git -C "${TRACKED_DIR}" fetch -q origin 2>/dev/null
 
+HOME_DIR="${FAKE_HOME}/projects/dashboard"
+mk_repo "${HOME_DIR}" "main"
+
 mk_repo "${DETACHED_DIR}" "main"
 git -C "${DETACHED_DIR}" checkout -q --detach 2>/dev/null
 
@@ -214,6 +217,12 @@ hasnt "env var beats the conf file (dir gone)"  "${out}" "📁"
 
 out=$(render 99 '' "${PLAIN_DIR}" | plain)
 hasnt "no branch segment outside a git repo"    "${out}" "🌿"
+
+# Every other fixture lives outside HOME, so nothing exercised the ~ shortening
+# until bash 5.2 quietly broke it by tilde-expanding the replacement string.
+out=$(render 200 '' "${HOME_DIR}" | plain)
+has   "home is shortened to ~"                  "${out}" "📁 ~/projects/dashboard"
+hasnt "home is not spelled out in full"         "${out}" "${FAKE_HOME}"
 
 out=$(render 99 '' "${LONG_DIR}" | plain)
 hasnt "tokens segment hides at zero"            "${out}" "🎟"

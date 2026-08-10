@@ -273,7 +273,11 @@ eval "$(jq -r '
 
 # --- Derived values ---
 dir="${cwd:-$(pwd)}"
-short_dir="${dir/#${HOME}/~}"
+# bash 5.2+ tilde-expands the replacement string, so a literal ~ here becomes
+# $HOME and the substitution silently does nothing. Via a variable it stays
+# literal on every version.
+_tilde='~'
+short_dir="${dir/#${HOME}/${_tilde}}"
 # shellcheck disable=SC2088  # literal ~/ is for display, not expansion
 [[ "${short_dir}" = "~" ]] && short_dir="~/"
 

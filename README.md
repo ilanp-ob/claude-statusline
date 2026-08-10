@@ -103,7 +103,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 81 cases
+./statusline-test.sh      # 83 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
@@ -155,3 +155,9 @@ own homework. Never touches the network, never reads your real conf.
   bash 3.2.57   printf=-16       byte-lead branch    📁=2  ⏳=2  …=1
   bash 5.3.15   printf=128193    codepoint branch    📁=2  ⏳=2  …=1
   ```
+
+- **bash 5.2+ tilde-expands the replacement string** in `${var/pat/repl}`, so a
+  literal `~` there becomes `$HOME` and the substitution quietly does nothing.
+  Shortening `$HOME` to `~` has to go through a variable to stay literal. This
+  is the kind of divergence that only surfaces if you run the suite under both
+  bash generations, which is why it's worth doing.
