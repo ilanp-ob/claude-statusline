@@ -234,6 +234,19 @@ out=$(render 60 '' "${LONG_DIR}" | plain)
 hasnt "version drops before session"            "${out}" "v2.1.226"
 has   "session outlives version"                "${out}" "016ec79e"
 
+# Once a drop frees columns they belong to the flexible segments, which have to
+# widen back into them. Getting this wrong leaves the row visibly short while
+# every other assertion still passes, so measure it: at 60 the correct row uses
+# 58 of 59 columns, and the failure mode used 50.
+for _w in 60 70 80; do
+  _used=$(printf '%s' "$(render "${_w}" '' "${LONG_DIR}" | row 1)" | measure)
+  if (( _used >= _w - 6 )); then
+    ok "width ${_w}: freed columns are reclaimed (used ${_used}/$(( _w - 1 )))"
+  else
+    bad "width ${_w}: freed columns are reclaimed" "used only ${_used} of $(( _w - 1 ))"
+  fi
+done
+
 out=$(render 200 'DIR_ELIDE=none' "${LONG_DIR}" | plain)
 has   "DIR_ELIDE=none leaves the path whole"    "${out}" "PROJ-4821-rework-session-expiry-banner"
 

@@ -558,31 +558,33 @@ fi
 # =====================================================================
 
 seg_dir() {
-  local cap=${1:-0} txt=${short_dir}
+  local cap=${1:-0} prefix="📁 " txt=${short_dir}
   if (( cap > 0 )); then
+    _dwidth "${prefix}"                    # never assume how wide the icon is
     case "${DIR_ELIDE}" in
-      head) _elide_head_path "${txt}" $(( cap - 3 )); txt=${EL} ;;
-      tail) _elide_tail "${txt}" $(( cap - 3 )); txt=${EL} ;;
+      head) _elide_head_path "${txt}" $(( cap - DW )); txt=${EL} ;;
+      tail) _elide_tail      "${txt}" $(( cap - DW )); txt=${EL} ;;
       *) ;;
     esac
   fi
-  printf '%s📁 %s%s' "${DIR_CLR}" "${txt}" "${RST}"
+  printf '%s%s%s%s' "${DIR_CLR}" "${prefix}" "${txt}" "${RST}"
 }
 
 seg_branch() {
   [[ -n "${branch}" ]] || return 0
-  # The state hangs off the branch with one separating space, and is measured
-  # with it, so the space can never be what the elision reclaims.
-  local cap=${1:-0} txt=${branch} st="${git_state:+ ${git_state}}"
+  # The state hangs off the branch after one separating space. Icon and state
+  # are measured together and subtracted from the budget, so elision only ever
+  # eats the branch name — never the space, never the state.
+  local cap=${1:-0} prefix="🌿 " txt=${branch} st="${git_state:+ ${git_state}}"
   if (( cap > 0 )); then
-    _dwidth "${st}"
+    _dwidth "${prefix}${st}"
     case "${BRANCH_ELIDE}" in
-      head) _elide_head "${txt}" $(( cap - 3 - DW )); txt=${EL} ;;
-      tail) _elide_tail "${txt}" $(( cap - 3 - DW )); txt=${EL} ;;
+      head) _elide_head "${txt}" $(( cap - DW )); txt=${EL} ;;
+      tail) _elide_tail "${txt}" $(( cap - DW )); txt=${EL} ;;
       *) ;;
     esac
   fi
-  printf '%s🌿 %s%s%s' "${GIT_CLR}" "${txt}" "${st}" "${RST}"
+  printf '%s%s%s%s%s' "${GIT_CLR}" "${prefix}" "${txt}" "${st}" "${RST}"
 }
 
 seg_model() { printf '%s🤖 %s%s%s' "${MODEL_CLR}" "${model}" "${effort:+ (${effort})}" "${RST}"; }
@@ -629,72 +631,99 @@ seg_version() {
 }
 
 # =====================================================================
-# Row assembly: shrink the flexible segments first, then drop by priority.
+# Row assembly
+#
+# A row is rendered once into four parallel arrays and then narrowed in place:
+#   _ROW_NAME[i]  the segment's name
+#   _ROW_PART[i]  its rendered string
+#   _ROW_W[i]     that string's current width
+#   _ROW_NAT[i]   the width it renders at when nothing constrains it
+# bash 3.2 cannot return an array, so these are globals out of necessity.
+#
+# Narrowing has two moves, tried in that order: shrink the flexible segments
+# into whatever the fixed ones leave, then drop whole segments by DROP_ORDER.
+# Shrinking always recomputes from the natural widths, so a segment squeezed
+# earlier widens again once a later drop frees the room.
 # =====================================================================
 
-render_row() {
-  local names=() n s
-  for n in ${1}; do
-    declare -f "seg_${n}" >/dev/null 2>&1 && names+=("${n}")
+_ROW_NAME=(); _ROW_PART=(); _ROW_W=(); _ROW_NAT=()
+RW=0  # width of the row as currently assembled
+
+_row_build() { # names... -> render each segment once, discarding any that hide
+  local n s
+  _ROW_NAME=(); _ROW_PART=(); _ROW_W=(); _ROW_NAT=()
+  for n in "$@"; do
+    declare -f "seg_${n}" >/dev/null 2>&1 || continue
+    s=$("seg_${n}" 2>/dev/null) || s=""
+    [[ -n "${s}" ]] || continue
+    _dwidth "${s}"
+    _ROW_NAME+=("${n}"); _ROW_PART+=("${s}"); _ROW_W+=("${DW}"); _ROW_NAT+=("${DW}")
   done
-  (( ${#names[@]} )) || return 0
+}
 
-  local live parts widths flexnames flexlens total fixed budget cap i victim kept
-  while :; do
-    live=(); parts=(); widths=()
-    for n in "${names[@]}"; do
-      s=$("seg_${n}" 2>/dev/null) || s=""
-      [[ -n "${s}" ]] || continue
-      _dwidth "${s}"
-      live+=("${n}"); parts+=("${s}"); widths+=("${DW}")
+_row_measure() { # -> RW, segments plus the two-space separators between them
+  local i total=0
+  for i in "${!_ROW_W[@]}"; do total=$(( total + _ROW_W[i] )); done
+  (( ${#_ROW_W[@]} > 1 )) && total=$(( total + 2 * (${#_ROW_W[@]} - 1) ))
+  RW=${total}
+}
+
+_row_shrink() { # re-render the flexible segments to fit the leftover budget
+  local i fixed=0 lens="" cap s
+  for i in "${!_ROW_NAME[@]}"; do
+    if _is_flex "${_ROW_NAME[i]}"; then lens+="${_ROW_NAT[i]} "
+    else fixed=$(( fixed + _ROW_W[i] )); fi
+  done
+  [[ -n "${lens}" ]] || return 1   # nothing on this row can shrink
+  (( ${#_ROW_W[@]} > 1 )) && fixed=$(( fixed + 2 * (${#_ROW_W[@]} - 1) ))
+  cap=$(_waterfill "${lens}" $(( term_width - fixed )))
+  for i in "${!_ROW_NAME[@]}"; do
+    _is_flex "${_ROW_NAME[i]}" || continue
+    s=$("seg_${_ROW_NAME[i]}" "${cap}" 2>/dev/null) || s=""
+    _ROW_PART[i]="${s}"
+    _dwidth "${s}"; _ROW_W[i]=${DW}
+  done
+  return 0
+}
+
+_row_drop() { # remove the lowest-priority segment present; 1 if none may go
+  local n i
+  for n in ${DROP_ORDER}; do
+    for i in "${!_ROW_NAME[@]}"; do
+      [[ "${_ROW_NAME[i]}" = "${n}" ]] || continue
+      _ROW_NAME=("${_ROW_NAME[@]:0:i}" "${_ROW_NAME[@]:i+1}")
+      _ROW_PART=("${_ROW_PART[@]:0:i}" "${_ROW_PART[@]:i+1}")
+      _ROW_W=("${_ROW_W[@]:0:i}"       "${_ROW_W[@]:i+1}")
+      _ROW_NAT=("${_ROW_NAT[@]:0:i}"   "${_ROW_NAT[@]:i+1}")
+      return 0
     done
-    (( ${#live[@]} )) || return 0
+  done
+  return 1
+}
 
-    total=0
-    for i in "${!widths[@]}"; do total=$(( total + widths[i] )); done
-    total=$(( total + 2 * (${#live[@]} - 1) ))
-    (( total <= term_width )) && break
+render_row() { # segment-name list -> one printed row, or nothing
+  # shellcheck disable=SC2086  # the configured list is deliberately word-split
+  _row_build ${1}
+  (( ${#_ROW_NAME[@]} )) || return 0
 
-    # 1. shrink the flexible segments
-    flexnames=(); flexlens=()
-    fixed=$(( 2 * (${#live[@]} - 1) ))
-    for i in "${!live[@]}"; do
-      if _is_flex "${live[i]}"; then
-        flexnames+=("${live[i]}"); flexlens+=("${widths[i]}")
-      else
-        fixed=$(( fixed + widths[i] ))
-      fi
-    done
-    if (( ${#flexnames[@]} )); then
-      budget=$(( term_width - fixed ))
-      cap=$(_waterfill "${flexlens[*]}" "${budget}")
-      total=${fixed}
-      for i in "${!live[@]}"; do
-        _is_flex "${live[i]}" || continue
-        s=$("seg_${live[i]}" "${cap}" 2>/dev/null) || s=""
-        parts[i]="${s}"
-        _dwidth "${s}"; total=$(( total + DW ))
-      done
-      (( total <= term_width )) && break
-    fi
-
-    # 2. still too wide — drop the lowest-priority segment present
-    victim=""
-    for n in ${DROP_ORDER}; do
-      for i in "${!names[@]}"; do
-        [[ "${names[i]}" = "${n}" ]] && { victim="${n}"; break 2; }
-      done
-    done
-    [[ -n "${victim}" ]] || break   # nothing droppable; let Claude Code crop
-    kept=()
-    for n in "${names[@]}"; do [[ "${n}" = "${victim}" ]] || kept+=("${n}"); done
-    names=("${kept[@]}")
+  # Shrink, then drop, then shrink again with the columns the drop freed. Note
+  # there is deliberately no measure after _row_drop: leaving RW stale keeps the
+  # loop condition true, so control returns to _row_shrink and the flexible
+  # segments get the freed space — otherwise they'd stay at the tighter cap they
+  # were given while the dropped segment was still there.
+  _row_measure
+  while (( RW > term_width )); do
+    _row_shrink
+    _row_measure
+    (( RW <= term_width )) && break
+    _row_drop || break   # nothing left to give; Claude Code crops the rest
   done
 
-  local out=""
-  for i in "${!parts[@]}"; do out+="${out:+  }${parts[i]}"; done
+  local out="" i
+  for i in "${!_ROW_PART[@]}"; do out+="${out:+  }${_ROW_PART[i]}"; done
   printf '%s\n' "${out}"
 }
+
 
 render_row "${ROW1_SEGMENTS}"
 render_row "${ROW2_SEGMENTS}"

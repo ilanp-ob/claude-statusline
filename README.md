@@ -110,7 +110,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 100 cases
+./statusline-test.sh      # 103 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
