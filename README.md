@@ -103,16 +103,29 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # assert every row fits
-./statusline-test.sh -v   # print each render under a column ruler
+./statusline-test.sh      # 48 cases
+./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
-Builds throwaway git repos so `dir` and `branch` are real, renders at 60/80/99/
-120/200 columns, and measures each row independently in Python — a second
-implementation of the width rule, so a bug in `_dwidth` can't mark its own
-homework. Never touches the network, never reads your real conf.
+Three layers:
 
-`shellcheck --enable=all` is clean and should stay that way.
+- **unit** — the pure helpers (`_dwidth`, the elision functions, `_waterfill`),
+  called directly. Sourcing the script with `STATUSLINE_LIB=1` returns before any
+  I/O, so the measuring and packing logic is reachable on its own.
+- **behaviour** — what a rendered row has to *say*: the ticket key survives path
+  elision, `*`/`↑N` survives branch elision, `version` drops before `session`, a
+  short branch beside a long path is left alone, an environment variable beats
+  the conf file, segments hide when their data is absent.
+- **fit** — every row stays inside the terminal, across five widths and eight
+  configs including hostile ones (unknown segment names, a custom segment that
+  exits non-zero, empty rows).
+
+Renders run against throwaway git repos so `dir` and `branch` are real, in a
+scrubbed environment via `env -i`. Each row is measured independently in Python —
+a second implementation of the width rule, so a bug in `_dwidth` can't mark its
+own homework. Never touches the network, never reads your real conf.
+
+`shellcheck --enable=all` is clean on all three files and should stay that way.
 
 ## Notes for anyone changing the fitting logic
 

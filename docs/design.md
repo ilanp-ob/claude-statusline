@@ -270,25 +270,44 @@ It earned its keep immediately: it is what caught the bash 3.2 `printf` behaviou
 above, as a consistent 3-column overflow on exactly the rows containing a
 flexible segment.
 
-Matrix: widths 60 / 80 / 99 / 120 / 200 × {short dir + short branch, long
-worktree dir + long branch}. Assertion per case: every emitted row measures ≤ the
-width under test.
+The suite has three layers.
 
-Then the cases that break a statusline in a way the user can't diagnose — a conf
-naming a segment that doesn't exist, a custom segment that exits non-zero, a
-custom segment that renders, an empty row, the minimal `model ctx` config, every
-segment forced onto one row, and elision disabled entirely. The last of those is
-asserted to *overflow*: nothing on row 1 is droppable and the config asked for no
-truncation, so overflowing is the correct answer and the harness says so
-explicitly rather than quietly passing.
+**Unit.** The pure helpers are reachable on their own: sourcing the script with
+`STATUSLINE_LIB=1` returns before any I/O, after the measuring, elision and
+packing functions are defined. This is a small restructure that pays for itself —
+the bash 3.2 defect was found through a downstream symptom, and a direct
+assertion on `_dwidth "📁" == 2` would have named it immediately.
 
-17 cases, all passing.
+**Behaviour.** Fitting is necessary but not sufficient: a row can fit and still
+be useless. These assert the promises this design actually makes — the ticket key
+survives path elision, `*`/`↑N` survives branch elision, `version` drops before
+`session`, a short branch beside a long path is left untouched, an environment
+variable beats the conf file, and segments hide when their data is absent.
 
-`shellcheck --enable=all` is clean on all three files — the script, the harness
-and the example conf. The script keeps its existing directives for intentionally
-masked exit codes and adds none; the harness and conf carry one directive each,
-for the deliberately-unexpanded conf snippets and for a sourced file's
-"unused" variables.
+**Fit.** Widths 60 / 80 / 99 / 120 / 200 × {short dir + short branch, long
+worktree dir + long branch}, plus the configs that break a statusline in a way
+the user can't diagnose: an unknown segment name, a custom segment that exits
+non-zero, a custom segment that renders, an empty row, the minimal `model ctx`
+config, every segment forced onto one row, and elision disabled entirely. The
+last is asserted to *overflow* — nothing on row 1 is droppable and the config
+asked for no truncation, so overflowing is correct and the harness says so rather
+than quietly passing.
+
+48 cases, all passing.
+
+The behaviour layer earned its keep on the first run by failing: the conf file
+was beating environment variables, the exact opposite of the precedence this
+document, the README and the example conf all promise. A conf assigns
+unconditionally, so `${VAR-default}` only ever guarded the default — meaning the
+documented `SHOW_USAGE=0 claude` one-off silently did nothing for anyone who had
+that setting in their conf. The environment is now snapshotted before the conf is
+sourced and restored after.
+
+`shellcheck --enable=all` is clean on the script, the harness and the example
+conf. The script keeps its existing directives for intentionally masked exit
+codes; the harness and conf carry a few for deliberately-unexpanded snippets, a
+sourced file's "unused" variables, and helpers whose exit status isn't what's
+under test.
 
 ## Artifact
 

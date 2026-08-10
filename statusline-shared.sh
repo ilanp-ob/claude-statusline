@@ -51,10 +51,27 @@
 
 # --- Config: optional conf file, then defaults (env still wins) ---
 STATUSLINE_CONF="${STATUSLINE_CONF:-${HOME}/.claude/statusline.conf}"
+
+# A conf file assigns unconditionally, so sourcing it would clobber anything
+# already in the environment and quietly invert the documented precedence —
+# `SHOW_USAGE=0 claude` would do nothing for anyone whose conf sets it. Remember
+# what the environment provided, source the conf, then put the environment back.
+_SL_SETTINGS="ROW1_SEGMENTS ROW2_SEGMENTS ROW3_SEGMENTS FLEX_SEGMENTS DROP_ORDER
+DIR_ELIDE BRANCH_ELIDE MIN_FIELD WIDTH_OVERRIDE
+SHOW_USAGE SHOW_SESSION_ID SHOW_SESSION_TOKENS"
+_sl_from_env=""
+for _v in ${_SL_SETTINGS}; do
+  if eval "[[ -n \"\${${_v}+x}\" ]]"; then
+    eval "printf -v _sl_q '%q' \"\${${_v}}\""
+    _sl_from_env+="${_v}=${_sl_q} "
+  fi
+done
+
 if [[ -r "${STATUSLINE_CONF}" ]]; then
   # shellcheck source=/dev/null
   . "${STATUSLINE_CONF}" 2>/dev/null
 fi
+[[ -n "${_sl_from_env}" ]] && eval "${_sl_from_env}"
 
 # Note: ${VAR-default} (not :-) so a conf can set a row to "" and mean it.
 ROW1_SEGMENTS="${ROW1_SEGMENTS-dir branch model version session oncall}"
@@ -75,8 +92,6 @@ ALL_SEGMENTS=" ${ROW1_SEGMENTS} ${ROW2_SEGMENTS} ${ROW3_SEGMENTS} "
 
 # name -> is it named in any row?
 seg_enabled() { [[ "${ALL_SEGMENTS}" == *" ${1} "* ]]; }
-
-input=$(cat)
 
 # --- Terminal width ---
 term_width="${WIDTH_OVERRIDE:-${COLUMNS:-}}"
@@ -186,6 +201,31 @@ _elide_head_path() { # like _elide_head but cuts at a / when one fits
   _elide_tail "${s##*/}" $(( cap - 2 ))
   EL="…/${EL}"
 }
+
+_is_flex() { [[ " ${FLEX_SEGMENTS} " == *" ${1} "* ]]; }
+
+# lengths (space-separated) in $1, budget in $2.
+# Prints the largest cap c where Σ min(len,c) ≤ budget, floored at MIN_FIELD.
+_waterfill() {
+  local lens=${1} budget=${2} c hi=0 l sum
+  for l in ${lens}; do (( l > hi )) && hi=${l}; done
+  for (( c = hi; c > MIN_FIELD; c-- )); do
+    sum=0
+    for l in ${lens}; do (( sum += (l < c ? l : c) )); done
+    (( sum <= budget )) && break
+  done
+  printf '%d' "${c}"
+}
+
+# --- Library mode -----------------------------------------------------------
+# Everything above is pure: width measurement, elision and packing, with no I/O
+# and no dependency on the Claude Code payload. Sourcing with STATUSLINE_LIB=1
+# stops here, so the test suite can exercise those helpers directly instead of
+# inferring their behaviour from a rendered row.
+# shellcheck disable=SC2317  # the exit is reached when run, not sourced
+if [[ "${STATUSLINE_LIB:-0}" = 1 ]]; then return 0 2>/dev/null || exit 0; fi
+
+input=$(cat)
 
 # --- Cross-platform helpers (macOS BSD vs Linux GNU coreutils) ---
 if stat --version >/dev/null 2>&1; then STAT_FLAVOR=gnu; else STAT_FLAVOR=bsd; fi
@@ -553,21 +593,6 @@ seg_version() {
 # =====================================================================
 # Row assembly: shrink the flexible segments first, then drop by priority.
 # =====================================================================
-
-_is_flex() { [[ " ${FLEX_SEGMENTS} " == *" ${1} "* ]]; }
-
-# lengths (space-separated) in $1, budget in $2.
-# Prints the largest cap c where Σ min(len,c) ≤ budget, floored at MIN_FIELD.
-_waterfill() {
-  local lens=${1} budget=${2} c hi=0 l sum
-  for l in ${lens}; do (( l > hi )) && hi=${l}; done
-  for (( c = hi; c > MIN_FIELD; c-- )); do
-    sum=0
-    for l in ${lens}; do (( sum += (l < c ? l : c) )); done
-    (( sum <= budget )) && break
-  done
-  printf '%d' "${c}"
-}
 
 render_row() {
   local names=() n s
