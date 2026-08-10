@@ -217,6 +217,24 @@ _waterfill() {
   printf '%d' "${c}"
 }
 
+# Compact token count: 1234 -> 1.2k, 1234567 -> 1.2M
+fmt_tokens() {
+  local n=${1}
+  if   (( n >= 1000000 )); then printf '%d.%dM' $(( n / 1000000 )) $(( (n % 1000000) / 100000 ))
+  elif (( n >= 1000 ));    then printf '%d.%dk' $(( n / 1000 ))    $(( (n % 1000) / 100 ))
+  else                          printf '%d' "${n}"
+  fi
+}
+
+# pct + low/mid/high colors -> the color for that tier (mid at 50%, high at 80%)
+pct_color() {
+  local pct=${1%.*}; pct=${pct:-0}
+  if   (( pct >= 80 )); then printf '%s' "${4}"
+  elif (( pct >= 50 )); then printf '%s' "${3}"
+  else                       printf '%s' "${2}"
+  fi
+}
+
 # --- Library mode -----------------------------------------------------------
 # Everything above is pure: width measurement, elision and packing, with no I/O
 # and no dependency on the Claude Code payload. Sourcing with STATUSLINE_LIB=1
@@ -368,24 +386,6 @@ if [[ "${SHOW_SESSION_TOKENS}" = 1 ]] && seg_enabled tokens; then
     fi
   fi
 fi
-
-# Compact token count: 1234 -> 1.2k, 1234567 -> 1.2M
-fmt_tokens() {
-  local n=${1}
-  if   (( n >= 1000000 )); then printf '%d.%dM' $(( n / 1000000 )) $(( (n % 1000000) / 100000 ))
-  elif (( n >= 1000 ));    then printf '%d.%dk' $(( n / 1000 ))    $(( (n % 1000) / 100 ))
-  else                          printf '%d' "${n}"
-  fi
-}
-
-# pct + low/mid/high colors -> the color for that tier (mid at 50%, high at 80%)
-pct_color() {
-  local pct=${1%.*}; pct=${pct:-0}
-  if   (( pct >= 80 )); then printf '%s' "${4}"
-  elif (( pct >= 50 )); then printf '%s' "${3}"
-  else                       printf '%s' "${2}"
-  fi
-}
 
 # --- Colors (ANSI-256; real escapes, so rows print with %s and never re-interpret user text) ---
 RST=$'\e[0m'

@@ -273,8 +273,8 @@ flexible segment.
 The suite has three layers.
 
 **Unit.** The pure helpers are reachable on their own: sourcing the script with
-`STATUSLINE_LIB=1` returns before any I/O, after the measuring, elision and
-packing functions are defined. This is a small restructure that pays for itself —
+`STATUSLINE_LIB=1` returns before any I/O, after the measuring, elision, packing
+and formatting functions are defined. This is a small restructure that pays for itself —
 the bash 3.2 defect was found through a downstream symptom, and a direct
 assertion on `_dwidth "📁" == 2` would have named it immediately.
 
@@ -293,7 +293,7 @@ last is asserted to *overflow* — nothing on row 1 is droppable and the config
 asked for no truncation, so overflowing is correct and the harness says so rather
 than quietly passing.
 
-48 cases, all passing.
+79 cases, all passing.
 
 The behaviour layer earned its keep on the first run by failing: the conf file
 was beating environment variables, the exact opposite of the precedence this

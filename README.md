@@ -103,7 +103,7 @@ touches the network — a hanging call stalls the whole line.
 ## Tests
 
 ```sh
-./statusline-test.sh      # 48 cases
+./statusline-test.sh      # 79 cases
 ./statusline-test.sh -v   # also print each render under a column ruler
 ```
 
@@ -113,9 +113,11 @@ Three layers:
   called directly. Sourcing the script with `STATUSLINE_LIB=1` returns before any
   I/O, so the measuring and packing logic is reachable on its own.
 - **behaviour** — what a rendered row has to *say*: the ticket key survives path
-  elision, `*`/`↑N` survives branch elision, `version` drops before `session`, a
-  short branch beside a long path is left alone, an environment variable beats
-  the conf file, segments hide when their data is absent.
+  elision, `*` and `↑2 ↓1` survive branch elision, `version` drops before
+  `session`, a short branch beside a long path is left alone, an environment
+  variable beats the conf file, a detached HEAD is labelled, the transcript scan
+  sums correctly, the usage segments render from a seeded cache and colour by
+  tier, and a malformed payload never takes the line down.
 - **fit** — every row stays inside the terminal, across five widths and eight
   configs including hostile ones (unknown segment names, a custom segment that
   exits non-zero, empty rows).

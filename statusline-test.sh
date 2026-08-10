@@ -9,8 +9,9 @@
 #   behaviour  what a rendered row must say — the promises the design makes
 #   fit        every row stays inside the terminal, across widths and configs
 #
-# Renders run in a scrubbed environment (env -i) against throwaway git repos, so
-# dir and branch are real. Never touches the network, never reads your real conf.
+# Renders run against throwaway git repos in a scrubbed environment (env -i)
+# with HOME pointed at a fixture directory, so nothing reads or writes your real
+# ~/.cache, ~/.claude or ~/.mempalace. Never touches the network.
 #
 # shellcheck disable=SC2016  # the conf snippets are shell source passed to the
 #                            # script under test, not expressions to expand here
@@ -26,16 +27,21 @@ VERBOSE=0
 TMP=$(mktemp -d)
 trap 'rm -rf "${TMP}"' EXIT
 
+FAKE_HOME="${TMP}/home"
+mkdir -p "${FAKE_HOME}/.cache"
+
 PASS=0
 FAIL=0
-ok()   { printf '  \033[32mok\033[0m   %s\n' "${1}"; PASS=$(( PASS + 1 )); }
-bad()  { printf '  \033[31mFAIL\033[0m %s\n       %s\n' "${1}" "${2}"; FAIL=$(( FAIL + 1 )); }
+ok()  { printf '  \033[32mok\033[0m   %s\n' "${1}"; PASS=$(( PASS + 1 )); }
+bad() { printf '  \033[31mFAIL\033[0m %s\n       %s\n' "${1}" "${2}"; FAIL=$(( FAIL + 1 )); }
 
 # --- Fixtures ---------------------------------------------------------------
+git_q() { git -C "${1}" -c user.email=t@t -c user.name=t "${@:2}"; }
+
 mk_repo() { # path branch [dirty]
   mkdir -p "${1}"
   git -C "${1}" init -q 2>/dev/null
-  git -C "${1}" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+  git_q "${1}" commit -q --allow-empty -m init 2>/dev/null
   git -C "${1}" checkout -q -b "${2}" 2>/dev/null
   [[ -n "${3:-}" ]] && touch "${1}/uncommitted"
 }
@@ -44,6 +50,8 @@ SHORT_DIR="${TMP}/app"
 LONG_DIR="${TMP}/code/worktrees/platform/PROJ-4821-rework-session-expiry-banner"
 LONG_DIR_SHORT_BR="${TMP}/code/worktrees/platform/PROJ-9137-collapse-duplicate-audit-rows"
 PLAIN_DIR="${TMP}/not-a-repo"
+TRACKED_DIR="${TMP}/tracked"
+DETACHED_DIR="${TMP}/detached"
 LONG_BR="team-platform/feature/PROJ-4821-rework-session-expiry-banner"
 
 mk_repo "${SHORT_DIR}" "main"
@@ -51,22 +59,62 @@ mk_repo "${LONG_DIR}" "${LONG_BR}" dirty
 mk_repo "${LONG_DIR_SHORT_BR}" "main"
 mkdir -p "${PLAIN_DIR}"
 
-payload() { # cwd
+# A branch with an upstream, two commits ahead and one behind, so git_state
+# renders its widest form (" ↑2 ↓1") — that string feeds the branch width maths.
+BARE="${TMP}/remote.git"
+git init -q --bare "${BARE}"
+git clone -q "${BARE}" "${TRACKED_DIR}" 2>/dev/null
+git_q "${TRACKED_DIR}" commit -q --allow-empty -m base
+git -C "${TRACKED_DIR}" branch -q -M main
+git -C "${TRACKED_DIR}" push -q -u origin main 2>/dev/null
+git clone -q "${BARE}" "${TMP}/other" 2>/dev/null
+git_q "${TMP}/other" commit -q --allow-empty -m theirs
+git -C "${TMP}/other" push -q origin main 2>/dev/null
+git_q "${TRACKED_DIR}" commit -q --allow-empty -m mine1
+git_q "${TRACKED_DIR}" commit -q --allow-empty -m mine2
+git -C "${TRACKED_DIR}" fetch -q origin 2>/dev/null
+
+mk_repo "${DETACHED_DIR}" "main"
+git -C "${DETACHED_DIR}" checkout -q --detach 2>/dev/null
+
+# A transcript whose assistant turns sum to 479,000 tokens.
+TRANSCRIPT="${TMP}/session.jsonl"
+cat > "${TRANSCRIPT}" <<'JSONL'
+{"type":"assistant","message":{"usage":{"input_tokens":300000,"output_tokens":9000,"cache_creation_input_tokens":70000}}}
+{"type":"user","message":{"usage":{"input_tokens":999999}}}
+{"type":"assistant","message":{"usage":{"input_tokens":100000,"output_tokens":0,"cache_creation_input_tokens":0}}}
+JSONL
+
+# A fresh rate-limit cache, so the usage segments render without a network call.
+cat > "${FAKE_HOME}/.cache/cc-usage.json" <<'JSON'
+{"five_hour":{"utilization":29,"resets_at":"2030-01-01T00:00:00.000Z"},
+ "seven_day":{"utilization":85,"resets_at":"2030-01-01T00:00:00.000Z"}}
+JSON
+
+payload() { # cwd [transcript]
   cat <<JSON
 {"model":{"display_name":"Opus 5"},"version":"2.1.226",
  "context_window":{"used_percentage":13,"total_input_tokens":120000,"total_output_tokens":9000},
  "workspace":{"current_dir":"${1}"},"session_id":"016ec79e-ca97-4043-b1c0-3a79956b2b7f",
- "transcript_path":""}
+ "transcript_path":"${2:-}"}
 JSON
 }
 
+run() { # width [VAR=val ...]  — payload on stdin
+  local width=$1; shift
+  env -i HOME="${FAKE_HOME}" PATH="${PATH}" TERM=xterm-256color LANG="${LANG:-en_US.UTF-8}" \
+    STATUSLINE_CONF="${TMP}/conf" WIDTH_OVERRIDE="${width}" SHOW_USAGE=0 \
+    "$@" bash "${SCRIPT}" 2>&1
+}
 render() { # width conf cwd [VAR=val ...]
   local width=$1 conf=$2 cwd=$3; shift 3
   printf '%s\n' "${conf}" > "${TMP}/conf"
-  payload "${cwd}" | env -i \
-    HOME="${HOME}" PATH="${PATH}" TERM=xterm-256color LANG="${LANG:-en_US.UTF-8}" \
-    STATUSLINE_CONF="${TMP}/conf" WIDTH_OVERRIDE="${width}" SHOW_USAGE=0 \
-    "$@" bash "${SCRIPT}" 2>&1
+  payload "${cwd}" | run "${width}" "$@"
+}
+render_json() { # width conf raw-json [VAR=val ...]
+  local width=$1 conf=$2 json=$3; shift 3
+  printf '%s\n' "${conf}" > "${TMP}/conf"
+  printf '%s' "${json}" | run "${width}" "$@"
 }
 
 plain() { sed $'s/\033\\[[0-9;]*[A-Za-z]//g'; }
@@ -100,6 +148,7 @@ _dwidth "📁";                  eq "_dwidth emoji is 2 cols"    2  "${DW}"
 _dwidth "⏳";                  eq "_dwidth 3-byte wide is 2"   2  "${DW}"
 _dwidth "🎟️";                  eq "_dwidth ignores VS16"       2  "${DW}"
 _dwidth "…";                   eq "_dwidth ellipsis is 1"      1  "${DW}"
+_dwidth "↑2 ↓1";               eq "_dwidth arrows are 1 col"   5  "${DW}"
 _dwidth $'\e[38;5;117mabc\e[0m'; eq "_dwidth ignores ANSI"     3  "${DW}"
 _dwidth "📁 Ctx: 13%";         eq "_dwidth mixed run"         11  "${DW}"
 
@@ -108,13 +157,21 @@ _elide_tail "abc" 10;          eq "_elide_tail no-op when it fits" "abc" "${EL}"
 _elide_head "abcdefghij" 6;    eq "_elide_head keeps the tail" "…fghij" "${EL}"
 _elide_head "abc" 10;          eq "_elide_head no-op when it fits" "abc" "${EL}"
 
-_elide_head_path "/aaa/bbb/ccc/ddd" 9;  eq "_elide_head_path cuts on a /" "…/ccc/ddd" "${EL}"
+_elide_head_path "/aaa/bbb/ccc/ddd" 9;    eq "_elide_head_path cuts on a /" "…/ccc/ddd" "${EL}"
 _elide_head_path "/aaa/bbbbbbbbbbbbbb" 8; eq "_elide_head_path keeps the last component's head" "…/bbbbb…" "${EL}"
 
 eq "_waterfill leaves a short field alone" 18 "$(_waterfill "40 12" 30)"
 eq "_waterfill splits two long fields"     15 "$(_waterfill "40 40" 30)"
 eq "_waterfill no-op when everything fits" 10 "$(_waterfill "10 10" 90)"
 eq "_waterfill floors at MIN_FIELD"        12 "$(_waterfill "100 100" 4)"
+
+eq "fmt_tokens under 1k"    "940"    "$(fmt_tokens 940)"
+eq "fmt_tokens thousands"   "479.0k" "$(fmt_tokens 479000)"
+eq "fmt_tokens millions"    "1.2M"   "$(fmt_tokens 1250000)"
+
+eq "pct_color low tier"  "lo" "$(pct_color 12 lo mid hi)"
+eq "pct_color mid tier"  "mid" "$(pct_color 50 lo mid hi)"
+eq "pct_color high tier" "hi" "$(pct_color 80 lo mid hi)"
 
 # =============================================================================
 echo
@@ -133,7 +190,7 @@ has   "dirty marker survives branch elision"    "$(row 1 <<< "${out}")" "…*"
 has   "path is marked as elided"                "$(row 1 <<< "${out}")" "…/"
 
 out=$(render 99 '' "${LONG_DIR_SHORT_BR}" | plain)
-has   "short branch beside a long path is intact" "$(row 1 <<< "${out}")" "🌿 main"
+has   "short branch beside a long path is intact"  "$(row 1 <<< "${out}")" "🌿 main"
 hasnt "short branch beside a long path is not cut" "$(row 1 <<< "${out}")" "mai…"
 
 out=$(render 60 '' "${LONG_DIR}" | plain)
@@ -153,17 +210,62 @@ hasnt "no branch segment outside a git repo"    "${out}" "🌿"
 out=$(render 99 '' "${LONG_DIR}" | plain)
 hasnt "tokens segment hides at zero"            "${out}" "🎟"
 hasnt "on-call hides without its state file"    "${out}" "🔴"
+hasnt "mempalace hides without its database"    "${out}" "🏛"
+
+# --- git state ---
+out=$(render 200 '' "${TRACKED_DIR}" | plain)
+has   "ahead count renders"                     "${out}" "↑2"
+has   "behind count renders"                    "${out}" "↓1"
+out=$(render 62 '' "${TRACKED_DIR}" | plain)
+has   "ahead/behind survive branch elision"     "${out}" "↑2 ↓1"
+
+out=$(render 99 '' "${DETACHED_DIR}" | plain)
+has   "detached HEAD is labelled"               "${out}" "detached:"
+
+# --- token throughput ---
+out=$(render 200 '' "${LONG_DIR}" | plain)
+hasnt "no tokens segment without a transcript"  "${out}" "🎟"
+out=$(payload "${LONG_DIR}" "${TRANSCRIPT}" | run 200 | plain)
+has   "transcript scan sums assistant turns"    "${out}" "🎟️ 479.0k"
+
+# --- usage segments, from a seeded cache (no network) ---
+out=$(render 200 '' "${LONG_DIR}" SHOW_USAGE=1 | plain)
+has   "5h usage renders from cache"             "${out}" "⏳ 5h: 29%"
+has   "7d usage renders from cache"             "${out}" "📅 7d: 85%"
+has   "usage shows a reset countdown"           "${out}" "5h: 29% ("
+raw=$(render 200 '' "${LONG_DIR}" SHOW_USAGE=1)
+has   "usage colours by tier (low)"             "${raw}" $'\e[38;5;194m⏳'
+has   "usage colours by tier (high)"            "${raw}" $'\e[38;5;210m📅'
+
+# --- rows ---
+out=$(render 99 'ROW3_SEGMENTS="version"' "${LONG_DIR}" | plain)
+eq    "ROW3_SEGMENTS renders a third row" 3 "$(printf '%s\n' "${out}" | grep -c '')"
+has   "third row holds what it was given" "$(row 3 <<< "${out}")" "v2.1.226"
 
 out=$(render 99 'ROW1_SEGMENTS="dir"
 ROW2_SEGMENTS=""' "${LONG_DIR}")
 eq    "an empty row prints no line" 1 "$(printf '%s' "${out}" | grep -c '')"
+
+# --- malformed input must not take the line down ---
+for label in empty garbage empty-object no-workspace; do
+  case "${label}" in
+    empty)         json='' ;;
+    garbage)       json='not json at all' ;;
+    empty-object)  json='{}' ;;
+    no-workspace)  json='{"model":{"display_name":"Opus 5"}}' ;;
+    *)             json='' ;;
+  esac
+  out=$(render_json 99 '' "${json}"); rc=$?
+  if (( rc == 0 )) && [[ -n "${out}" ]]; then ok "survives a ${label} payload"
+  else bad "survives a ${label} payload" "exit ${rc}, output: ${out}"; fi
+done
 
 # =============================================================================
 echo
 echo "== fit: every row inside the terminal =="
 
 fits() { # label width conf cwd [expect-overflow]
-  local label=$1 width=$2 conf=$3 cwd=$4 expect_over=${5:-0} out row w bad_row=0
+  local label=$1 width=$2 conf=$3 cwd=$4 expect_over=${5:-0} out line w bad_row=0
   out=$(render "${width}" "${conf}" "${cwd}")
 
   if [[ -z "${out}" ]] && [[ "${conf}" != *'ROW1_SEGMENTS=""'* ]]; then
@@ -171,11 +273,11 @@ fits() { # label width conf cwd [expect-overflow]
   fi
 
   (( VERBOSE )) && ruler "${width}"
-  while IFS= read -r row; do
-    [[ -n "${row}" ]] || continue
-    w=$(printf '%s' "${row}" | measure)
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    w=$(printf '%s' "${line}" | measure)
     (( w > width )) && bad_row=1
-    (( VERBOSE )) && { printf '%s\n' "${row}"; printf '    \033[2m^ %s cols (limit %s)\033[0m\n' "${w}" "${width}"; }
+    (( VERBOSE )) && { printf '%s\n' "${line}"; printf '    \033[2m^ %s cols (limit %s)\033[0m\n' "${w}" "${width}"; }
   done <<< "${out}"
 
   if (( bad_row != expect_over )); then
@@ -187,8 +289,9 @@ fits() { # label width conf cwd [expect-overflow]
 }
 
 for w in 60 80 99 120 200; do
-  fits "short dir + short branch"           "${w}" '' "${SHORT_DIR}"
-  fits "long worktree dir + long branch"    "${w}" '' "${LONG_DIR}"
+  fits "short dir + short branch"        "${w}" '' "${SHORT_DIR}"
+  fits "long worktree dir + long branch" "${w}" '' "${LONG_DIR}"
+  fits "ahead/behind branch state"       "${w}" '' "${TRACKED_DIR}"
 done
 
 fits "unknown segment name"      99 'ROW1_SEGMENTS="dir nosuchsegment branch"' "${LONG_DIR}"
@@ -201,6 +304,7 @@ fits "minimal config"            99 'ROW1_SEGMENTS="model ctx"
 ROW2_SEGMENTS=""'                 "${LONG_DIR}"
 fits "everything on one row"     99 'ROW1_SEGMENTS="dir branch model ctx session version"
 ROW2_SEGMENTS=""'                 "${LONG_DIR}"
+fits "three rows"                80 'ROW3_SEGMENTS="version session"'          "${LONG_DIR}"
 # Elision off and nothing on row 1 is droppable, so overflowing is the correct
 # answer here — the config asked for no truncation.
 fits "no elision allowed"        60 'DIR_ELIDE=none
