@@ -64,7 +64,11 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 
 `usage5h` and `usage7d` read your own Claude Code OAuth token — from
 `~/.claude/.credentials.json`, falling back to the macOS keychain — and send it
-to an **undocumented** Anthropic endpoint. Worth knowing before you run it:
+to `https://api.anthropic.com/api/oauth/usage`. That endpoint is **not part of
+the documented Claude API**: the public API is everything under `/v1/`, its
+Bearer flow is Workload Identity Federation rather than a Claude Code session
+token, and it has no usage-query endpoint at all — the docs point you at the
+Console for limits. Worth knowing before you run it:
 
 - Nothing is stored or sent anywhere other than Anthropic, and the token is
   handed to `curl` on stdin rather than in its arguments, so it never appears in
