@@ -38,8 +38,8 @@
 # Precedence: env var > conf file > built-in default. Rows, order, drop priority
 # and your own segments all live there; this script needs no editing.
 #
-# Usage % reads your own local OAuth token via an undocumented endpoint (goes
-# blank if unavailable). Needs jq + curl. Works on macOS (BSD) and Linux (GNU).
+# Everything comes from the JSON Claude Code sends on stdin, or from git. No
+# network calls, no credentials read. Needs jq. Works on macOS and Linux.
 # Assumes a UTF-8 locale for column measurement.
 #
 # Credit: git working-tree state (* dirty, ↑N/↓N) and session-token throughput
@@ -92,7 +92,7 @@ ONCALL_STATE_FILE="${ONCALL_STATE_FILE:-/tmp/oncall-shift-state.json}"
 MEMPALACE_DB="${MEMPALACE_DB:-${HOME}/.mempalace/palace/chroma.sqlite3}"
 WIDTH_OVERRIDE="${WIDTH_OVERRIDE-}"
 
-SHOW_USAGE="${SHOW_USAGE:-1}"                   # ⏳ 📅 rate-limit % (network)
+SHOW_USAGE="${SHOW_USAGE:-1}"                   # ⏳ 📅 rate-limit %
 SHOW_SESSION_ID="${SHOW_SESSION_ID:-1}"         # 🔑 session id
 SHOW_SESSION_TOKENS="${SHOW_SESSION_TOKENS:-1}" # 🎟️ session token throughput
 
@@ -275,7 +275,11 @@ eval "$(jq -r '
   @sh "used_tokens=\(((.context_window.total_input_tokens // 0) + (.context_window.total_output_tokens // 0)))",
   @sh "cwd=\(.workspace.current_dir // .cwd // "")",
   @sh "session_id=\(.sessionId // .session_id // "")",
-  @sh "transcript_path=\(.transcript_path // "")"
+  @sh "transcript_path=\(.transcript_path // "")",
+  @sh "usage_5h=\(.rate_limits.five_hour.used_percentage // "")",
+  @sh "usage_7d=\(.rate_limits.seven_day.used_percentage // "")",
+  @sh "resets_5h=\(.rate_limits.five_hour.resets_at // "")",
+  @sh "resets_7d=\(.rate_limits.seven_day.resets_at // "")"
 ' <<< "${input}" 2>/dev/null)"
 
 # --- Derived values ---
@@ -335,55 +339,11 @@ if seg_enabled branch; then
   fi
 fi
 
-# --- Usage from Anthropic API (your own token; cached 2 min) ---
-usage_5h="" usage_7d="" resets_5h="" resets_7d=""
-if [[ "${SHOW_USAGE}" = 1 ]] && { seg_enabled usage5h || seg_enabled usage7d; }; then
-  CACHE="${HOME}/.cache/cc-usage.json"
-  TTL=120
-  mkdir -p "${HOME}/.cache"
-
-  fetch_usage=1
-  if [[ -f "${CACHE}" ]]; then
-    age=$(( now_sec - $(file_mtime "${CACHE}") ))
-    [[ "${age}" -lt "${TTL}" ]] && fetch_usage=0
-  fi
-
-  if [[ "${fetch_usage}" -eq 1 ]]; then
-    token=$(jq -r '.claudeAiOauth.accessToken // empty' "${HOME}/.claude/.credentials.json" 2>/dev/null)
-    token=${token:-$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)}
-
-    if [[ -n "${token}" ]]; then
-      # The token goes to curl on stdin, not in its arguments: anything in argv
-      # is readable from the process table by every process running as you.
-      # printf is a shell builtin, so it never appears there either.
-      resp=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "anthropic-beta: oauth-2025-04-20"\nheader = "User-Agent: claude-code/%s"\nsilent\nmax-time = 5\n' \
-        "https://api.anthropic.com/api/oauth/usage" "${token}" "${version}" \
-        | curl --config - 2>/dev/null)
-
-      if [[ -n "${resp}" ]] && jq -e '.five_hour' <<< "${resp}" >/dev/null 2>&1; then
-        echo "${resp}" > "${CACHE}"
-      else
-        touch "${CACHE}"  # cache failures too, to avoid hammering the API
-      fi
-    fi
-  fi
-
-  if [[ -f "${CACHE}" ]]; then
-    eval "$(jq -r '
-      @sh "usage_5h=\(.five_hour.utilization // "")",
-      @sh "usage_7d=\(.seven_day.utilization // "")",
-      @sh "resets_5h=\(.five_hour.resets_at // "")",
-      @sh "resets_7d=\(.seven_day.resets_at // "")"
-    ' "${CACHE}" 2>/dev/null)"
-  fi
-fi
-
-# ISO (UTC) reset time -> remaining-time countdown: "2h30m", or "3d4h" beyond a day.
+# Reset time (epoch seconds) -> remaining-time countdown: "2h30m", or "3d4h".
 format_countdown() {
-  local reset_sec rem
-  reset_sec=$(iso_to_epoch "${1%%.*}")
-  [[ -n "${reset_sec}" ]] || return 0
-  rem=$(( reset_sec - now_sec ))
+  local rem
+  [[ "${1}" =~ ^[0-9]+$ ]] || return 0
+  rem=$(( ${1} - now_sec ))
   (( rem < 0 )) && rem=0
   if (( rem >= 86400 )); then
     printf '%dd%dh' $(( rem / 86400 )) $(( (rem % 86400) / 3600 ))
@@ -598,8 +558,8 @@ _usage_seg() { # icon label pct resets
   [[ -n "${4}" ]] && rem_txt=$(format_countdown "${4}")
   printf '%s%s %s: %.0f%%%s%s' "${clr}" "${1}" "${2}" "${3}" "${rem_txt:+ (${rem_txt})}" "${RST}"
 }
-seg_usage5h() { _usage_seg "⏳" "5h" "${usage_5h}" "${resets_5h}"; }
-seg_usage7d() { _usage_seg "📅" "7d" "${usage_7d}" "${resets_7d}"; }
+seg_usage5h() { [[ "${SHOW_USAGE}" = 1 ]] || return 0; _usage_seg "⏳" "5h" "${usage_5h}" "${resets_5h}"; }
+seg_usage7d() { [[ "${SHOW_USAGE}" = 1 ]] || return 0; _usage_seg "📅" "7d" "${usage_7d}" "${resets_7d}"; }
 
 seg_ctx() {
   local s="${CTX_CLR}🧠 Ctx: ${used_pct:-0}%"

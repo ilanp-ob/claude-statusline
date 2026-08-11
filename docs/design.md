@@ -87,6 +87,16 @@ Colours are real escapes and rows print with `%s`, not `%b`. The old `%b` path
 interpreted backslash escapes in the values themselves; only a directory can
 carry one, since git forbids backslashes in ref names.
 
+## Where the numbers come from
+
+Everything except the git state arrives in the JSON Claude Code sends on stdin:
+the model, the context window, and `rate_limits.five_hour` / `.seven_day` with a
+percentage and an epoch reset time. An earlier version fetched the rate limits
+over HTTP instead, reading the Claude Code OAuth token out of the keychain and
+calling an endpoint outside Anthropic's documented API. That was unnecessary —
+the same numbers were already on stdin — so the script now makes no network
+calls and reads no credentials, and a test asserts it stays that way.
+
 ## Cost
 
 The `branch` segment's three git calls dominate a render in a large repo, and the

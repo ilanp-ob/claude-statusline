@@ -144,17 +144,13 @@ JSON
   " 2>/dev/null
 }
 
-# A fresh rate-limit cache, so the usage segments render without a network call.
-cat > "${FAKE_HOME}/.cache/cc-usage.json" <<'JSON'
-{"five_hour":{"utilization":29,"resets_at":"2030-01-01T00:00:00.000Z"},
- "seven_day":{"utilization":85,"resets_at":"2030-01-01T00:00:00.000Z"}}
-JSON
-
 payload() { # cwd [transcript]
   cat <<JSON
 {"model":{"display_name":"Opus 5"},"version":"2.1.226",
  "context_window":{"used_percentage":13,"total_input_tokens":120000,"total_output_tokens":9000},
  "workspace":{"current_dir":"${1}"},"session_id":"016ec79e-ca97-4043-b1c0-3a79956b2b7f",
+ "rate_limits":{"five_hour":{"used_percentage":29,"resets_at":1893456000},
+                "seven_day":{"used_percentage":85,"resets_at":1893456000}},
  "transcript_path":"${2:-}"}
 JSON
 }
@@ -335,6 +331,11 @@ if [[ -f "${_readme}" ]] && [[ -f "${_example}" ]]; then
   _doc_segs=$(grep -oE '^\| `[a-z0-9]+`' "${_readme}" | tr -d '|` ' | sort | tr '\n' ' ')
   eq "README documents exactly the segments that exist" "${_code_segs}" "${_doc_segs}"
 
+  # The rate limits arrive in Claude Code's own payload. Nothing here should
+  # ever reach for the network or a credential again.
+  _leak=$(grep -cE 'curl|wget|\.credentials|find-generic-password|Bearer ' "${SCRIPT}" || true)
+  eq "the script makes no network or credential calls" 0 "${_leak}"
+
   _missing=""
   for _v in $(grep -oE '^[A-Z_0-9]+=' "${_example}" | tr -d '='); do
     grep -q "\${${_v}" "${SCRIPT}" || _missing+="${_v} "
@@ -406,10 +407,10 @@ hasnt "no tokens segment without a transcript"  "${out}" "🎟"
 out=$(payload "${LONG_DIR}" "${TRANSCRIPT}" | run 200 | plain)
 has   "transcript scan sums assistant turns"    "${out}" "🎟️ 479.0k"
 
-# --- usage segments, from a seeded cache (no network) ---
+# --- usage segments, straight from the payload (no network, no credentials) ---
 out=$(render 200 '' "${LONG_DIR}" SHOW_USAGE=1 | plain)
-has   "5h usage renders from cache"             "${out}" "⏳ 5h: 29%"
-has   "7d usage renders from cache"             "${out}" "📅 7d: 85%"
+has   "5h usage comes from the payload"         "${out}" "⏳ 5h: 29%"
+has   "7d usage comes from the payload"         "${out}" "📅 7d: 85%"
 has   "usage shows a reset countdown"           "${out}" "5h: 29% ("
 raw=$(render 200 '' "${LONG_DIR}" SHOW_USAGE=1)
 has   "usage colours by tier (low)"             "${raw}" $'\e[38;5;194m⏳'

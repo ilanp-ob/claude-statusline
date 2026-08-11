@@ -30,8 +30,8 @@ authorship.
 
 ## Install
 
-Needs `jq` and `curl`; the `mempalace` segment also needs `sqlite3`. Works on
-macOS (BSD) and Linux (GNU).
+Needs `jq`; the `mempalace` segment also needs `sqlite3`. Works on macOS (BSD)
+and Linux (GNU). Makes no network calls.
 
 ```sh
 git clone https://github.com/swinston1000/claude-statusline.git ~/dev/claude-statusline
@@ -60,29 +60,8 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 | `oncall`    | on-call shift status — hides unless `ONCALL_STATE_FILE` exists      |
 | `mempalace` | memory-palace stats — hides unless `MEMPALACE_DB` exists            |
 
-### A note on the rate-limit segments
-
-`usage5h` and `usage7d` read your own Claude Code OAuth token — from
-`~/.claude/.credentials.json`, falling back to the macOS keychain — and send it
-to `https://api.anthropic.com/api/oauth/usage`. That endpoint is **not part of
-the documented Claude API**: the public API is everything under `/v1/`, its
-Bearer flow is Workload Identity Federation rather than a Claude Code session
-token, and it has no usage-query endpoint at all — the docs point you at the
-Console for limits. Worth knowing before you run it:
-
-- Nothing is stored or sent anywhere other than Anthropic, and the token is
-  handed to `curl` on stdin rather than in its arguments, so it never appears in
-  the process table where any process running as you could read it.
-- The endpoint is unsupported. It may change or stop working without notice, and
-  the segment goes blank if it does.
-- `SHOW_USAGE=0` disables both segments and the network call entirely. It is the
-  only part of this script that touches the network.
-
-The `branch` segment costs three git calls — `symbolic-ref`, `status` and
-`rev-list` — which dominate the cost of a render in a large repo, on every
-redraw. They are cached for `GIT_CACHE_TTL` seconds, keyed per directory. The trade is
-that a checkout can take that long to appear; set `GIT_CACHE_TTL=0` to always
-ask git.
+Rate-limit usage comes from the JSON Claude Code sends the status line on every
+render. Nothing here reaches the network or reads a credential.
 
 ## Configuration
 

@@ -68,7 +68,7 @@ ONCALL_STATE_FILE="/tmp/oncall-shift-state.json"
 MEMPALACE_DB="${HOME}/.mempalace/palace/chroma.sqlite3"
 
 # --- Toggles ----------------------------------------------------------------
-SHOW_USAGE=1          # ⏳ 📅 rate-limit % — the only segment that hits the network
+SHOW_USAGE=1          # ⏳ 📅 rate-limit %, as reported by Claude Code itself
 SHOW_SESSION_ID=1     # 🔑 session id
 SHOW_SESSION_TOKENS=1 # 🎟️ session token throughput
 
