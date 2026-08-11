@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Test suite for statusline-shared.sh.
 #
 #   ./statusline-test.sh          # run everything

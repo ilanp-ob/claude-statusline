@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Claude Code status line. Width-aware, configurable rows.
 #
 #   Row 1: 📁 dir  🌿 branch+state  🤖 model (effort)  📟 version  🔑 session  [🔴 on-call]
@@ -352,11 +353,12 @@ if [[ "${SHOW_USAGE}" = 1 ]] && { seg_enabled usage5h || seg_enabled usage7d; };
     token=${token:-$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)}
 
     if [[ -n "${token}" ]]; then
-      resp=$(curl -s --max-time 5 \
-        "https://api.anthropic.com/api/oauth/usage" \
-        -H "Authorization: Bearer ${token}" \
-        -H "anthropic-beta: oauth-2025-04-20" \
-        -H "User-Agent: claude-code/${version}" 2>/dev/null)
+      # The token goes to curl on stdin, not in its arguments: anything in argv
+      # is readable from the process table by every process running as you.
+      # printf is a shell builtin, so it never appears there either.
+      resp=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "anthropic-beta: oauth-2025-04-20"\nheader = "User-Agent: claude-code/%s"\nsilent\nmax-time = 5\n' \
+        "https://api.anthropic.com/api/oauth/usage" "${token}" "${version}" \
+        | curl --config - 2>/dev/null)
 
       if [[ -n "${resp}" ]] && jq -e '.five_hour' <<< "${resp}" >/dev/null 2>&1; then
         echo "${resp}" > "${CACHE}"

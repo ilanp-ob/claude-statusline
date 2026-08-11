@@ -1,4 +1,5 @@
 # Claude Code statusline configuration.
+# SPDX-License-Identifier: MIT
 #
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # everything here is consumed by statusline-shared.sh

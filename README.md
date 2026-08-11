@@ -23,6 +23,11 @@ from **Nathaniel Goldman**
 The first commit here is Ilan's script, unmodified, so everything since reads as
 a diff.
 
+## Licence
+
+MIT — see [LICENSE](LICENSE). Copyright Optibus; see Credits above for
+authorship.
+
 ## Install
 
 Needs `jq` and `curl`; the `mempalace` segment also needs `sqlite3`. Works on
@@ -55,8 +60,19 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 | `oncall`    | on-call shift status — hides unless `ONCALL_STATE_FILE` exists      |
 | `mempalace` | memory-palace stats — hides unless `MEMPALACE_DB` exists            |
 
-Rate-limit usage reads your own local OAuth token via an undocumented endpoint,
-and goes blank if that's unavailable.
+### A note on the rate-limit segments
+
+`usage5h` and `usage7d` read your own Claude Code OAuth token — from
+`~/.claude/.credentials.json`, falling back to the macOS keychain — and send it
+to an **undocumented** Anthropic endpoint. Worth knowing before you run it:
+
+- Nothing is stored or sent anywhere other than Anthropic, and the token is
+  handed to `curl` on stdin rather than in its arguments, so it never appears in
+  the process table where any process running as you could read it.
+- The endpoint is unsupported. It may change or stop working without notice, and
+  the segment goes blank if it does.
+- `SHOW_USAGE=0` disables both segments and the network call entirely. It is the
+  only part of this script that touches the network.
 
 The `branch` segment costs three git calls — `symbolic-ref`, `status` and
 `rev-list` — which dominate the cost of a render in a large repo, on every
