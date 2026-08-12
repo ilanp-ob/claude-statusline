@@ -91,6 +91,11 @@ git_q "${TRACKED_DIR}" commit -q --allow-empty -m base
 git -C "${TRACKED_DIR}" branch -q -M main
 git -C "${TRACKED_DIR}" push -q -u origin main 2>/dev/null
 git clone -q "${BARE}" "${TMP}/other" 2>/dev/null
+# The bare repo's HEAD was fixed at init, before main existed, so this clone
+# checks out whatever init.defaultBranch says instead — usually master. Without
+# this the push below fails with "src refspec main does not match any", no
+# behind-commit is ever created, and the ↓1 assertions fail.
+git -C "${TMP}/other" checkout -q main 2>/dev/null
 git_q "${TMP}/other" commit -q --allow-empty -m theirs
 git -C "${TMP}/other" push -q origin main 2>/dev/null
 git_q "${TRACKED_DIR}" commit -q --allow-empty -m mine1
