@@ -332,8 +332,8 @@ _readme="${_docdir}/README.md"
 _example="${_docdir}/statusline.conf.example"
 
 if [[ -f "${_readme}" ]] && [[ -f "${_example}" ]]; then
-  _code_segs=$(grep -oE '^seg_[a-z0-9]+\(\)' "${SCRIPT}" | sed 's/^seg_//;s/()//' | grep -v '^enabled$' | sort | tr '\n' ' ')
-  _doc_segs=$(grep -oE '^\| `[a-z0-9]+`' "${_readme}" | tr -d '|` ' | sort | tr '\n' ' ')
+  _code_segs=$(grep -oE '^seg_[a-z0-9_]+\(\)' "${SCRIPT}" | sed 's/^seg_//;s/()//' | grep -v '^enabled$' | sort | tr '\n' ' ')
+  _doc_segs=$(grep -oE '^\| `[a-z0-9_]+`' "${_readme}" | tr -d '|` ' | sort | tr '\n' ' ')
   eq "README documents exactly the segments that exist" "${_code_segs}" "${_doc_segs}"
 
   # The rate limits arrive in Claude Code's own payload. Nothing here should
@@ -421,6 +421,61 @@ raw=$(render 200 '' "${LONG_DIR}" SHOW_USAGE=1)
 has   "usage colours by tier (low)"             "${raw}" $'\e[38;5;194m⏳'
 has   "usage colours by tier (high)"            "${raw}" $'\e[38;5;210m📅'
 
+# --- per-model and credit usage (additive; absent from the payload today) -----
+# Claude Code's status-line payload currently projects only five_hour and
+# seven_day. Its own schema for the wider rate-limit object already describes
+# rate_limits.model_scoped[] — display_name "e.g. 'Fable'" — and
+# rate_limits.extra_usage. These segments read those keys and hide when they
+# are missing, so they cost nothing until Claude Code widens the projection.
+#
+# Two shapes are accepted for each field because the projection does not exist
+# yet: a percentage (used_percentage, matching the five_hour/seven_day keys the
+# status line already receives) or a 0..1 fraction (utilization, the name the
+# schema uses), and a reset as epoch seconds or as an ISO string.
+usage_payload() { # rate_limits object body
+  printf '{"model":{"display_name":"Opus 5"},"version":"2.1.226",
+   "workspace":{"current_dir":"%s"},"rate_limits":{%s}}' "${SHORT_DIR}" "${1}"
+}
+ROWX='ROW3_SEGMENTS="model_usage extra_usage"'
+
+out=$(render 200 "${ROWX}" "${SHORT_DIR}" SHOW_USAGE=1 | plain)
+hasnt "model usage hides without model_scoped"  "${out}" "🎭"
+hasnt "credit usage hides without extra_usage"  "${out}" "💳"
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "model_scoped":[{"display_name":"Fable","utilization":0.12,"resets_at":"2030-01-01T00:00:00Z"}]')" | plain)
+has   "model usage names the bucket"            "${out}" "🎭 Fable:"
+has   "utilization renders as a percentage"     "${out}" "Fable: 12%"
+has   "model usage shows a reset countdown"     "${out}" "Fable: 12% ("
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "model_scoped":[{"display_name":"Fable","used_percentage":37,"resets_at":1893456000}]')" | plain)
+has   "used_percentage is taken as given"       "${out}" "Fable: 37%"
+has   "an epoch reset also counts down"         "${out}" "Fable: 37% ("
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "model_scoped":[{"display_name":"Fable","utilization":0.12,"resets_at":null},
+                  {"display_name":"Opus","utilization":0.4,"resets_at":null}]')" | plain)
+has   "every bucket the server sends renders"   "${out}" "Fable: 12%"
+has   "a second bucket renders beside it"       "${out}" "Opus: 40%"
+has   "buckets share one icon"                  "${out}" "Fable: 12% · Opus: 40%"
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "model_scoped":[{"display_name":"Fable","utilization":null,"resets_at":null}]')" | plain)
+hasnt "a bucket with no number is skipped"      "${out}" "🎭"
+
+raw=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "model_scoped":[{"display_name":"Fable","used_percentage":91,"resets_at":null}]')")
+has   "model usage colours by its worst bucket" "${raw}" $'\e[38;5;210m🎭'
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "extra_usage":{"is_enabled":true,"utilization":0.41,"monthly_limit":200,"used_credits":82}')" | plain)
+has   "credit usage renders when enabled"       "${out}" "💳 Credits: 41%"
+
+out=$(render_json 200 "${ROWX}" "$(usage_payload '
+  "extra_usage":{"is_enabled":false,"utilization":0.41}')" | plain)
+hasnt "credit usage hides when disabled"        "${out}" "💳"
+
 # --- rows ---
 out=$(render 99 'ROW3_SEGMENTS="version"' "${LONG_DIR}" | plain)
 eq    "ROW3_SEGMENTS renders a third row" 3 "$(printf '%s\n' "${out}" | grep -c '')"
@@ -490,6 +545,9 @@ ROW2_SEGMENTS=""'                 "${LONG_DIR}"
 fits "everything on one row"     99 'ROW1_SEGMENTS="dir branch model ctx session version"
 ROW2_SEGMENTS=""'                 "${LONG_DIR}"
 fits "three rows"                80 'ROW3_SEGMENTS="version session"'          "${LONG_DIR}"
+# Both hide on today's payload, so this asserts the row survives them being
+# named and rendering nothing — the same contract oncall and mempalace have.
+fits "per-model and credit usage" 99 'ROW2_SEGMENTS="model_usage extra_usage ctx"' "${LONG_DIR}"
 # Elision off and nothing on row 1 is droppable, so overflowing is the correct
 # answer here — the config asked for no truncation.
 fits "no elision allowed"        60 'DIR_ELIDE=none

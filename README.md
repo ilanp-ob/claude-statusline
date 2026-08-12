@@ -59,9 +59,41 @@ Then point Claude Code at it, in `~/.claude/settings.json`:
 | `version`   | Claude Code version                                                |
 | `oncall`    | on-call shift status — hides unless `ONCALL_STATE_FILE` exists      |
 | `mempalace` | memory-palace stats — hides unless `MEMPALACE_DB` exists            |
+| `model_usage` | per-model weekly windows (Fable, Opus…) — hides unless the payload carries them |
+| `extra_usage` | extra-usage credit balance — hides unless the payload carries it   |
 
 Rate-limit usage comes from the JSON Claude Code sends the status line on every
 render. Nothing here reaches the network or reads a credential.
+
+### Per-model usage
+
+Claude Code's status-line payload currently carries only the two aggregate
+windows, `five_hour` and `seven_day`. Its own schema for the wider rate-limit
+object also describes `rate_limits.model_scoped[]` — `{display_name,
+utilization, resets_at}`, where `display_name` is documented as *"Server-supplied
+label for the model bucket (e.g. 'Fable')"* — and `rate_limits.extra_usage`,
+the credit balance Fable is metered against.
+
+Neither reaches the status line yet. `model_usage` and `extra_usage` read them
+anyway and print nothing when they are absent, the same way `oncall` and
+`mempalace` hide without their files. They are in no default row; name them in
+one to opt in:
+
+```sh
+ROW2_SEGMENTS="usage5h usage7d model_usage extra_usage ctx tokens"
+```
+
+Today that row looks exactly as it does without them. If and when Claude Code
+widens the projection, it becomes:
+
+```
+⏳ 5h: 29% (2h44m)  📅 7d: 15% (3d15h)  🎭 Fable: 12% (2d4h) · Opus: 40%  💳 Credits: 41%  🧠 Ctx: 13% (129k)
+```
+
+The alternative — fetching the numbers from `api.anthropic.com/api/oauth/usage`
+with the user's OAuth token — is what this script deliberately stopped doing,
+and a test forbids it coming back. Waiting for the payload is the only version
+of this feature worth having.
 
 ## Configuration
 

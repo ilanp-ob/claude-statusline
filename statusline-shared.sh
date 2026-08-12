@@ -21,6 +21,10 @@
 #                      (reads /tmp/oncall-shift-state.json; only in the CC instance that started it)
 #   🏛️ MemPalace       memory-palace stats: drawers, size, wings/rooms, last update
 #                      (reads ~/.mempalace/palace/chroma.sqlite3; cached 60s)
+#   🎭 model_usage     per-model weekly windows: "Fable: 12% (2d4h) · Opus: 40%"
+#   💳 extra_usage     extra-usage credit balance
+#      └ both read rate_limits.model_scoped[] / rate_limits.extra_usage, which
+#        Claude Code's payload does not carry yet — so both render nothing today
 #
 # The line fits itself to the terminal. When a row is too wide it first shrinks
 # the flexible fields (dir, branch) by water-filling — so a short branch is never
@@ -279,7 +283,31 @@ eval "$(jq -r '
   @sh "usage_5h=\(.rate_limits.five_hour.used_percentage // "")",
   @sh "usage_7d=\(.rate_limits.seven_day.used_percentage // "")",
   @sh "resets_5h=\(.rate_limits.five_hour.resets_at // "")",
-  @sh "resets_7d=\(.rate_limits.seven_day.resets_at // "")"
+  @sh "resets_7d=\(.rate_limits.seven_day.resets_at // "")",
+
+  # Per-model weekly windows and the credit balance. Claude Code does not send
+  # either today — its status-line payload projects five_hour and seven_day and
+  # nothing else — but its own schema for the wider rate-limit object already
+  # names them, so reading them here costs nothing and needs no later change.
+  #
+  # Both accept two shapes, because the projection that would produce them does
+  # not exist yet to be matched: a percentage under used_percentage (what
+  # five_hour and seven_day already arrive as) or a 0..1 fraction under
+  # utilization (the name the schema uses). No value is guessed at: the key
+  # present decides, never the magnitude.
+  @sh "model_scoped_raw=\([
+      (.rate_limits.model_scoped // [])[]
+      | (.used_percentage
+         // (if (.utilization | type) == "number" then .utilization * 100 else null end)) as $p
+      | select($p != null)
+      | "\(.display_name // "?")\t\($p)\t\(.resets_at // "")"
+    ] | join("\n"))",
+  @sh "extra_usage_raw=\((.rate_limits.extra_usage // null) as $e
+    | if $e != null and $e.is_enabled == true
+      then (($e.used_percentage
+             // (if ($e.utilization | type) == "number" then $e.utilization * 100 else null end))
+            // "" | tostring)
+      else "" end)"
 ' <<< "${input}" 2>/dev/null)"
 
 # --- Derived values ---
@@ -509,6 +537,34 @@ if seg_enabled mempalace && [[ -f "${MP_DB}" ]]; then
   [[ -n "${mp_ago}" ]] && mempalace_txt+=" · ${mp_ago}"
 fi
 
+# --- 🎭 Per-model usage (hides until the payload carries model_scoped) ---
+# Every bucket the server sends, under one icon: "Fable: 12% (2d4h) · Opus: 40%".
+# Coloured by the worst of them, so the segment reads at a glance the way the
+# 5h and 7d ones do.
+model_usage_txt=""
+model_usage_max=0
+if seg_enabled model_usage && [[ -n "${model_scoped_raw:-}" ]]; then
+  while IFS=$'\t' read -r mu_name mu_pct mu_reset; do
+    [[ -n "${mu_pct}" ]] || continue
+    # resets_at is epoch seconds where the status line already receives it, and
+    # an ISO string in the schema that describes it. Take either.
+    mu_epoch=""
+    if [[ "${mu_reset}" =~ ^[0-9]+$ ]]; then mu_epoch="${mu_reset}"
+    elif [[ -n "${mu_reset}" ]]; then mu_epoch=$(iso_to_epoch "${mu_reset%%[.+Z]*}")
+    fi
+    mu_rem=""
+    [[ -n "${mu_epoch}" ]] && mu_rem=$(format_countdown "${mu_epoch}")
+    model_usage_txt+="${model_usage_txt:+ · }$(printf '%s: %.0f%%' "${mu_name}" "${mu_pct}")${mu_rem:+ (${mu_rem})}"
+    (( ${mu_pct%.*} > model_usage_max )) && model_usage_max=${mu_pct%.*}
+  done <<< "${model_scoped_raw}"
+fi
+
+# --- 💳 Extra-usage credits (hides until the payload carries extra_usage) ---
+extra_usage_txt=""
+if seg_enabled extra_usage && [[ -n "${extra_usage_raw:-}" ]]; then
+  extra_usage_txt=$(printf 'Credits: %.0f%%' "${extra_usage_raw}")
+fi
+
 # =====================================================================
 # Segment registry
 #
@@ -560,6 +616,20 @@ _usage_seg() { # icon label pct resets
 }
 seg_usage5h() { [[ "${SHOW_USAGE}" = 1 ]] || return 0; _usage_seg "⏳" "5h" "${usage_5h}" "${resets_5h}"; }
 seg_usage7d() { [[ "${SHOW_USAGE}" = 1 ]] || return 0; _usage_seg "📅" "7d" "${usage_7d}" "${resets_7d}"; }
+
+seg_model_usage() {
+  [[ -n "${model_usage_txt}" ]] || return 0
+  local clr
+  clr=$(pct_color "${model_usage_max}" $'\e[38;5;194m' $'\e[38;5;228m' $'\e[38;5;210m')
+  printf '%s🎭 %s%s' "${clr}" "${model_usage_txt}" "${RST}"
+}
+
+seg_extra_usage() {
+  [[ -n "${extra_usage_txt}" ]] || return 0
+  local clr
+  clr=$(pct_color "${extra_usage_raw%.*}" $'\e[38;5;194m' $'\e[38;5;228m' $'\e[38;5;210m')
+  printf '%s💳 %s%s' "${clr}" "${extra_usage_txt}" "${RST}"
+}
 
 seg_ctx() {
   local s="${CTX_CLR}🧠 Ctx: ${used_pct:-0}%"

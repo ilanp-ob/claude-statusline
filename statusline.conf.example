@@ -17,7 +17,12 @@
 #
 # Built-in names:
 #   dir  branch  model  usage5h  usage7d  ctx  tokens  oncall  mempalace
-#   session  version
+#   session  version  model_usage  extra_usage
+#
+# model_usage and extra_usage read rate_limits.model_scoped[] and
+# rate_limits.extra_usage from Claude Code's payload — per-model weekly windows
+# (Fable, Opus, …) and the credit balance. Claude Code does not send either yet,
+# so today they print nothing; name them now and they light up when it does.
 #
 # An unknown name is skipped silently — a typo degrades the line, never breaks it.
 
